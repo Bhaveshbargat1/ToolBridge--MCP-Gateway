@@ -35,6 +35,6 @@ USER toolbridge
 EXPOSE 8000 8501
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -f http://127.0.0.1:8000/health || exit 1
+    CMD sh -c 'curl -f http://127.0.0.1:${PORT:-8000}/health || exit 1'
 
 ENTRYPOINT ["python", "-m", "toolbridge.api.app"]

@@ -114,6 +114,7 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins if allowed_origins else ["*"],
+        allow_origin_regex=r"^https://.*\.onrender\.com$",
         allow_credentials=not has_wildcard,
         allow_methods=["*"],
         allow_headers=["*"],

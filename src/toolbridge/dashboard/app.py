@@ -119,6 +119,10 @@ try:
 except Exception:
     pass
 
+# Provide development default matching FastAPI default if unset
+if not CONFIGURED_ADMIN_KEY:
+    CONFIGURED_ADMIN_KEY = "toolbridge_admin_sec_token_9999_key_prod_v1"
+
 
 def is_admin_authorized(token: str | None) -> bool:
     """Validate caller is an authenticated administrator."""
@@ -625,9 +629,9 @@ with tab_servers:
             },
         ]
 
-    for srv in servers_list:
-        s_id = srv.get("id")
-        s_name = srv.get("name")
+    for idx, srv in enumerate(servers_list):
+        s_id = srv.get("id") or f"srv_{idx}"
+        s_name = srv.get("name") or s_id
         s_status = srv.get("status", "connected")
         s_transport = srv.get("transport", "stdio")
         s_tools = srv.get("tool_count", 0)
@@ -642,7 +646,7 @@ with tab_servers:
             with c3:
                 st.write(f"Exposed Tools: **{s_tools}**")
             with c4:
-                btn_reconnect = st.button("Reconnect", key=f"reconnect_{s_id}")
+                btn_reconnect = st.button("Reconnect", key=f"reconnect_{s_id}_{idx}")
                 if btn_reconnect:
                     if health_data:
                         resp = requests.post(

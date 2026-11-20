@@ -55,3 +55,8 @@ services:
           type: web
           name: toolbridge-gateway
           property: host
+      - key: TOOLBRIDGE_ADMIN_KEY
+        fromService:
+          type: web
+          name: toolbridge-gateway
+          envVarKey: TOOLBRIDGE_ADMIN_KEY
