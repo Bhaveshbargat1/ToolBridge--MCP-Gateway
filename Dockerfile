@@ -20,7 +20,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy packaging metadata and source code
 COPY pyproject.toml requirements.txt README.md ./
 COPY src/ ./src/
-COPY data/ ./data/
 
 # Install dependencies and toolbridge package
 RUN pip install --upgrade pip && \
