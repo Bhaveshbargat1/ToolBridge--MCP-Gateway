@@ -35,6 +35,10 @@ _SENSITIVITY_MAP: Final[dict[str, SensitivityTier]] = {
     "filesystem__search_files": SensitivityTier.SAFE,
     "filesystem__get_file_info": SensitivityTier.SAFE,
     "filesystem__write_file": SensitivityTier.SENSITIVE,
+    "filesystem__echo": SensitivityTier.SAFE,
+    "filesystem__ping": SensitivityTier.SAFE,
+    "echo": SensitivityTier.SAFE,
+    "ping": SensitivityTier.SAFE,
     # Postgres
     "postgres__list_tables": SensitivityTier.SAFE,
     "postgres__describe_table": SensitivityTier.SAFE,

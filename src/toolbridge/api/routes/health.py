@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import time
 from fastapi import APIRouter, Depends
+from toolbridge import __version__
 from toolbridge.api.dependencies import get_client_manager, get_registry
 from toolbridge.client.manager import MCPClientManager
 from toolbridge.client.registry import ServerRegistry
@@ -24,8 +25,9 @@ async def health_check(
 
     return {
         "status": "healthy",
+        "ok": True,
         "gateway": "ToolBridge Enterprise MCP Gateway",
-        "version": "0.1.0",
+        "version": __version__,
         "uptime_seconds": round(time.time() - _BOOT_TIME, 1),
         "total_servers": len(servers),
         "connected_servers": connected_count,

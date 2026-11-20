@@ -1,0 +1,57 @@
+# ==============================================================================
+# Render Blueprint Specification for ToolBridge Enterprise MCP Gateway
+# ==============================================================================
+
+services:
+  - type: web
+    name: toolbridge-gateway
+    runtime: python
+    plan: starter
+    region: oregon
+    buildCommand: "pip install --upgrade pip && pip install -r requirements.txt && pip install -e ."
+    startCommand: "python -m toolbridge.api.app"
+    healthCheckPath: /health
+    disk:
+      name: toolbridge-data
+      mountPath: /app/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: TOOLBRIDGE_ENVIRONMENT
+        value: "production"
+      - key: TOOLBRIDGE_API_HOST
+        value: "0.0.0.0"
+      - key: TOOLBRIDGE_SQLITE_URL
+        value: "sqlite+aiosqlite:////app/data/toolbridge.db"
+      - key: FILESYSTEM_SANDBOX_ROOT
+        value: "/app/workspace_sandbox"
+      - key: TOOLBRIDGE_DEV_UI_KEYS
+        value: "false"
+      - key: TOOLBRIDGE_CORS_ORIGINS
+        value: "https://toolbridge-gateway.onrender.com,https://toolbridge-dashboard.onrender.com,http://localhost:8000,http://127.0.0.1:8000,http://localhost:8765,http://127.0.0.1:8765"
+      - key: TOOLBRIDGE_ADMIN_KEY
+        generateValue: true
+      - key: TOOLBRIDGE_OPERATOR_KEY
+        generateValue: true
+      - key: TOOLBRIDGE_READONLY_KEY
+        generateValue: true
+
+  - type: web
+    name: toolbridge-dashboard
+    runtime: python
+    plan: starter
+    region: oregon
+    buildCommand: "pip install --upgrade pip && pip install -r requirements.txt && pip install -e ."
+    startCommand: "streamlit run src/toolbridge/dashboard/app.py --server.port $PORT --server.address 0.0.0.0"
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: TOOLBRIDGE_ENVIRONMENT
+        value: "production"
+      - key: TOOLBRIDGE_API_URL
+        fromService:
+          type: web
+          name: toolbridge-gateway
+          property: host

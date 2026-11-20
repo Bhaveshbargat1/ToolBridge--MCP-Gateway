@@ -45,10 +45,10 @@
 <body class="h-full flex flex-col bg-slate-950 text-slate-100 antialiased selection:bg-sky-500 selection:text-white">
 
   <!-- Top Navbar -->
-  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50">
+  <header role="banner" class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
       <div class="flex items-center space-x-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20 text-white font-bold text-xl">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20 text-white font-bold text-xl" aria-hidden="true">
           🌉
         </div>
         <div>
@@ -61,39 +61,39 @@
       </div>
 
       <!-- Right controls: Role Selector & Health -->
-      <div class="flex items-center space-x-4">
-        <div id="healthBadge" class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium">
-          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+      <nav role="navigation" aria-label="Gateway Navigation Controls" class="flex items-center space-x-4">
+        <div id="healthBadge" class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium" role="status" aria-live="polite">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true"></span>
           <span id="healthText">Gateway Online</span>
         </div>
 
         <div class="flex items-center space-x-2 bg-slate-800/80 p-1 rounded-lg border border-slate-700/60">
           <label for="roleSelector" class="text-xs text-slate-400 pl-2">Role:</label>
-          <select id="roleSelector" onchange="updateSelectedRole()" class="bg-slate-900 text-xs text-slate-200 rounded px-2.5 py-1 border border-slate-700 focus:outline-none focus:border-sky-500">
+          <select id="roleSelector" aria-label="User RBAC Role Selector" onchange="updateSelectedRole()" class="bg-slate-900 text-xs text-slate-200 rounded px-2.5 py-1 border border-slate-700 focus:outline-none focus:border-sky-500">
             <option value="admin">Admin (Full Access)</option>
             <option value="operator">Operator (Safe + Writes)</option>
             <option value="readonly">Read-Only (Restricted)</option>
           </select>
         </div>
 
-        <button onclick="toggleKeyModal()" class="text-xs px-3 py-1.5 rounded-lg bg-sky-950/60 hover:bg-sky-900/60 text-sky-300 border border-sky-800/60 transition flex items-center space-x-1.5" title="View & Configure API Keys">
-          <i class="fa-solid fa-key text-sky-400"></i>
+        <button onclick="toggleKeyModal()" aria-label="View and configure API Keys" class="text-xs px-3 py-1.5 rounded-lg bg-sky-950/60 hover:bg-sky-900/60 text-sky-300 border border-sky-800/60 transition flex items-center space-x-1.5" title="View & Configure API Keys">
+          <i class="fa-solid fa-key text-sky-400" aria-hidden="true"></i>
           <span>Keys</span>
         </button>
 
-        <a href="/docs" target="_blank" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1.5">
-          <i class="fa-solid fa-code text-sky-400"></i>
+        <a href="/docs" target="_blank" aria-label="Open Swagger REST API interactive documentation in a new tab" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1.5">
+          <i class="fa-solid fa-code text-sky-400" aria-hidden="true"></i>
           <span>Swagger API</span>
         </a>
-      </div>
+      </nav>
     </div>
   </header>
 
   <!-- Main Content Container -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
+  <main role="main" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
 
     <!-- KPI Metric Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div role="region" aria-label="Gateway Key Metrics" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <div class="glass-card rounded-xl p-5 border border-slate-800">
         <div class="flex items-center justify-between text-slate-400 mb-2">
           <span class="text-xs font-semibold uppercase tracking-wider">Upstream Servers</span>
@@ -323,18 +323,85 @@
       </div>
     </section>
 
+    <!-- AI Client Integration: Connect TermiCode AI & MCP -->
+    <section role="region" aria-label="AI Client Connection Guide" class="glass-card rounded-xl p-5 border border-slate-800 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h2 class="text-base font-bold text-white flex items-center">
+            <span class="mr-2 text-sky-400">🤖</span> Connecting AI Clients: TermiCode AI & MCP
+          </h2>
+          <p class="text-xs text-slate-400">Integrate ToolBridge's upstream tools with TermiCode AI or downstream MCP clients.</p>
+        </div>
+        <span class="text-xs px-2.5 py-1 rounded bg-sky-500/10 text-sky-300 border border-sky-500/30 font-mono">
+          Endpoint: http://127.0.0.1:8000
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+        <div class="bg-slate-900/90 rounded-lg p-3.5 border border-slate-800 space-y-2">
+          <h3 class="font-semibold text-white flex items-center text-xs">
+            <i class="fa-solid fa-terminal text-sky-400 mr-1.5"></i> TermiCode CLI Integration
+          </h3>
+          <p class="text-slate-400 text-[11px]">Connect your terminal coding agent to ToolBridge Gateway:</p>
+          <pre class="bg-slate-950 p-2.5 rounded text-[11px] font-mono text-sky-300 overflow-x-auto select-all"># 1. Register gateway in TermiCode
+termicode toolbridge add-server gateway http://127.0.0.1:8000 --token &lt;YOUR_KEY&gt;
+
+# 2. List discovered MCP tools
+termicode toolbridge list-tools gateway
+
+# 3. Call tool or chat interactively
+termicode chat</pre>
+        </div>
+
+        <div class="bg-slate-900/90 rounded-lg p-3.5 border border-slate-800 space-y-2">
+          <h3 class="font-semibold text-white flex items-center text-xs">
+            <i class="fa-solid fa-laptop-code text-emerald-400 mr-1.5"></i> TermiCode Local Companion
+          </h3>
+          <p class="text-slate-400 text-[11px]">Run TermiCode companion to connect this browser UI to your local workspace:</p>
+          <pre class="bg-slate-950 p-2.5 rounded text-[11px] font-mono text-emerald-300 overflow-x-auto select-all"># Start companion on local machine
+termicode companion --port 8765
+
+# Open browser or connect below:
+http://127.0.0.1:8765</pre>
+          <div class="pt-1 flex items-center space-x-2">
+            <input type="text" id="companionUrlInput" value="http://127.0.0.1:8765" placeholder="http://127.0.0.1:8765" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-200 font-mono">
+            <button onclick="checkCompanionHealth()" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] font-medium">Ping</button>
+          </div>
+          <p id="companionStatusText" class="text-[10px] text-slate-500">Companion disconnected. Run `termicode companion` locally.</p>
+        </div>
+
+        <div class="bg-slate-900/90 rounded-lg p-3.5 border border-slate-800 space-y-2">
+          <h3 class="font-semibold text-white flex items-center text-xs">
+            <i class="fa-solid fa-desktop text-indigo-400 mr-1.5"></i> Claude Desktop / Stdio
+          </h3>
+          <p class="text-slate-400 text-[11px]">Add ToolBridge to claude_desktop_config.json:</p>
+          <pre class="bg-slate-950 p-2.5 rounded text-[11px] font-mono text-indigo-300 overflow-x-auto select-all">{
+  "mcpServers": {
+    "toolbridge": {
+      "command": "python",
+      "args": ["-m", "toolbridge.server.gateway"]
+    }
+  }
+}</pre>
+        </div>
+      </div>
+    </section>
+
     <!-- Execution Audit Trail & Telemetry -->
-    <section class="space-y-4">
-      <div class="flex items-center justify-between">
+    <section role="region" aria-label="Real-time Execution Audit Trail" class="space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 class="text-lg font-bold text-white flex items-center">
             <i class="fa-solid fa-list-check text-sky-400 mr-2"></i> Real-time Execution Audit Trail
           </h2>
           <p class="text-xs text-slate-400">All gateway requests are scrubbed of secrets and persisted to SQLite.</p>
         </div>
-        <button onclick="loadAuditLogs()" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1">
-          <i class="fa-solid fa-arrows-rotate mr-1"></i> Refresh Logs
-        </button>
+        <div class="flex items-center space-x-2">
+          <input type="text" id="auditFilterInput" oninput="filterAuditLogs()" placeholder="Filter by tool or status..." class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 placeholder-slate-500 font-mono focus:outline-none focus:border-sky-500">
+          <button onclick="loadAuditLogs()" aria-label="Refresh Audit Logs" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1">
+            <i class="fa-solid fa-arrows-rotate mr-1" aria-hidden="true"></i> Refresh
+          </button>
+        </div>
       </div>
 
       <div class="glass-card rounded-xl border border-slate-800 overflow-hidden">
@@ -364,19 +431,19 @@
   </main>
 
   <!-- Footer -->
-  <footer class="border-t border-slate-900 bg-slate-950 py-4 text-center text-xs text-slate-500">
+  <footer role="contentinfo" class="border-t border-slate-900 bg-slate-950 py-4 text-center text-xs text-slate-500">
     ToolBridge Enterprise MCP Gateway • Built on official MCP Python SDK v2 • FastAPI & SQLite
   </footer>
 
   <!-- Key Management Modal -->
-  <div id="keyModal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+  <div id="keyModal" role="dialog" aria-modal="true" aria-labelledby="keyModalTitle" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="glass-card bg-slate-900 border border-slate-700 rounded-xl p-6 max-w-lg w-full space-y-4 shadow-2xl">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-        <h3 class="font-semibold text-white flex items-center space-x-2">
-          <i class="fa-solid fa-key text-sky-400"></i>
+        <h3 id="keyModalTitle" class="font-semibold text-white flex items-center space-x-2">
+          <i class="fa-solid fa-key text-sky-400" aria-hidden="true"></i>
           <span>API Key Management</span>
         </h3>
-        <button onclick="toggleKeyModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+        <button onclick="toggleKeyModal()" aria-label="Close API Key Management Modal" class="text-slate-400 hover:text-white text-sm">✕</button>
       </div>
       <p class="text-xs text-slate-400">
         These keys authenticate your requests against ToolBridge RBAC policies. Keys are auto-loaded from <code class="text-sky-300">.env</code>.
@@ -550,6 +617,10 @@
           statusBadge.textContent = "200 OK";
           statusBadge.className = "text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono";
           outputPre.textContent = typeof data.result === "string" ? data.result : JSON.stringify(data, null, 2);
+        } else if (resp.status === 401) {
+          statusBadge.textContent = "401 Unauthorized (Auth Required)";
+          statusBadge.className = "text-xs px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-mono";
+          outputPre.textContent = "🔒 Authentication Required:\n" + (data.detail || "Please configure your Operator or Admin API Key via the 'Keys' button in the navbar to execute this action.");
         } else if (resp.status === 403) {
           statusBadge.textContent = "403 Forbidden (RBAC Denied)";
           statusBadge.className = "text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono";
@@ -607,25 +678,47 @@
       }
     }
 
+    let cachedAuditLogs = [];
+
     async function loadAuditLogs() {
-      const apiKey = API_KEYS.admin;
+      const apiKey = API_KEYS.admin || API_KEYS.operator || API_KEYS.readonly;
       try {
-        const res = await fetch("/api/v1/audit?limit=25", {
-          headers: { "X-API-Key": apiKey }
-        });
+        const headers = {};
+        if (apiKey) {
+          headers["X-API-Key"] = apiKey;
+        }
+        const res = await fetch("/api/v1/audit?limit=25", { headers });
         if (res.ok) {
           const data = await res.json();
-          renderAuditTable(data.logs || []);
+          cachedAuditLogs = data.logs || [];
+          filterAuditLogs();
+        } else if (res.status === 401) {
+          const tbody = document.getElementById("auditTableBody");
+          tbody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-slate-500">Audit logs are restricted to authenticated roles. Enter an Admin/Operator key in "Keys" or view sample traces above.</td></tr>';
         }
       } catch (e) {
         console.warn("Could not load audit logs via API:", e);
       }
     }
 
+    function filterAuditLogs() {
+      const query = (document.getElementById("auditFilterInput")?.value || "").toLowerCase().trim();
+      if (!query) {
+        renderAuditTable(cachedAuditLogs);
+        return;
+      }
+      const filtered = cachedAuditLogs.filter(l => 
+        (l.tool_name && l.tool_name.toLowerCase().includes(query)) ||
+        (l.status && l.status.toLowerCase().includes(query)) ||
+        (l.caller_role && l.caller_role.toLowerCase().includes(query))
+      );
+      renderAuditTable(filtered);
+    }
+
     function renderAuditTable(logs) {
       const tbody = document.getElementById("auditTableBody");
       if (!logs || logs.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-500">No audit records found. Click "Seed 12 Demo Traces" to populate.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-500">No matching audit records found.</td></tr>';
         return;
       }
 
@@ -651,6 +744,29 @@
           </tr>
         `;
       }).join("");
+    }
+
+    async function checkCompanionHealth() {
+      const inputEl = document.getElementById("companionUrlInput");
+      const url = (inputEl?.value || "http://127.0.0.1:8765").trim().replace(/\/$/, "");
+      const statusEl = document.getElementById("companionStatusText");
+      if (!statusEl) return;
+      statusEl.textContent = "Pinging local TermiCode companion...";
+      statusEl.className = "text-[10px] text-sky-400";
+      try {
+        const res = await fetch(url + "/health", { method: "GET" });
+        if (res.ok) {
+          const data = await res.json();
+          statusEl.textContent = "Companion connected! Workspace: " + (data.workspace_root || "local");
+          statusEl.className = "text-[10px] text-emerald-400 font-medium";
+        } else {
+          statusEl.textContent = "Companion reachable, status: " + res.status;
+          statusEl.className = "text-[10px] text-amber-400";
+        }
+      } catch (err) {
+        statusEl.textContent = "Cannot connect to " + url + " (" + err.message + "). Run `termicode companion` locally.";
+        statusEl.className = "text-[10px] text-rose-400";
+      }
     }
 
     async function seedDemoLogs() {

@@ -54,6 +54,13 @@ class ToolRouter:
         # 1. Lookup Tool in Registry (if not pre-resolved by caller)
         if tool is None:
             tool = await self.registry.get_tool(namespaced_tool_name)
+            if not tool and "__" not in namespaced_tool_name:
+                all_tools = await self.registry.get_all_tools()
+                for t in all_tools:
+                    if t.original_name == namespaced_tool_name:
+                        tool = t
+                        break
+
             if not tool:
                 logger.warning(f"Routing rejected: Unknown tool '{namespaced_tool_name}'")
                 return CallToolResult(

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+__version__ = "1.0.0"
+
 try:
     from dotenv import load_dotenv
 

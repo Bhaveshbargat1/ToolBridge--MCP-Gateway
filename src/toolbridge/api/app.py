@@ -4,9 +4,11 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import time
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import uvicorn
 
@@ -89,7 +91,7 @@ def create_app(
 
     app = FastAPI(
         title="ToolBridge Management API",
-        version="0.1.0",
+        version="1.0.0",
         description="Enterprise MCP Gateway Management and Audit API",
         lifespan=lifespan,
     )
@@ -101,6 +103,45 @@ def create_app(
     app.state.router = rt
     app.state.rate_limiter = limiter
     app.state.assistant_service = asst_service
+
+    # CORS Configuration
+    allowed_origins_env = os.environ.get(
+        "TOOLBRIDGE_CORS_ORIGINS",
+        "http://127.0.0.1,http://localhost,http://127.0.0.1:8000,http://localhost:8000",
+    )
+    allowed_origins = [o.strip() for o in allowed_origins_env.split(",") if o.strip()]
+    has_wildcard = "*" in allowed_origins or not allowed_origins
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins if allowed_origins else ["*"],
+        allow_credentials=not has_wildcard,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # Request Logging Middleware (strictly avoids logging headers, credentials or secrets)
+    @app.middleware("http")
+    async def request_logging_middleware(request: Request, call_next):
+        start_time = time.perf_counter()
+        method = request.method
+        path = request.url.path
+        client_ip = request.client.host if request.client else "unknown"
+
+        logger.info(f"Incoming HTTP request: {method} {path} from {client_ip}")
+        try:
+            response = await call_next(request)
+            duration_ms = (time.perf_counter() - start_time) * 1000
+            logger.info(
+                f"Completed HTTP request: {method} {path} -> {response.status_code} "
+                f"({duration_ms:.2f}ms)"
+            )
+            return response
+        except Exception as e:
+            duration_ms = (time.perf_counter() - start_time) * 1000
+            logger.error(
+                f"Failed HTTP request: {method} {path} -> {type(e).__name__} ({duration_ms:.2f}ms)"
+            )
+            raise
 
     # Exception Handlers
     @app.exception_handler(RateLimitExceededError)
@@ -145,23 +186,32 @@ def create_app(
                 except Exception:
                     return HTMLResponse(content="<h1>ToolBridge Web Control Center</h1>", status_code=200)
 
-            # Inject active keys for local web console session
-            admin_k = os.environ.get("TOOLBRIDGE_ADMIN_KEY", "")
-            oper_k = os.environ.get("TOOLBRIDGE_OPERATOR_KEY", "")
-            ro_k = os.environ.get("TOOLBRIDGE_READONLY_KEY", "")
-            dev_script = (
-                f'<script id="tb-env-keys">\n'
-                f'  window.__TOOLBRIDGE_DEV_KEYS__ = {{\n'
-                f'    admin: "{admin_k}",\n'
-                f'    operator: "{oper_k}",\n'
-                f'    readonly: "{ro_k}"\n'
-                f'  }};\n'
-                f'</script>\n'
+            # Security control: In production, on Render, or when TOOLBRIDGE_DEV_UI_KEYS=false,
+            # NEVER inject administrative secrets into HTML served to public clients.
+            is_prod = (
+                os.environ.get("TOOLBRIDGE_ENVIRONMENT", "development").lower() == "production"
+                or os.environ.get("RENDER") is not None
+                or os.environ.get("TOOLBRIDGE_DEV_UI_KEYS", "").lower() == "false"
             )
-            if "</head>" in content:
-                content = content.replace("</head>", f"{dev_script}</head>", 1)
-            else:
-                content = dev_script + content
+
+            if not is_prod:
+                # Inject active keys for local development testing only
+                admin_k = os.environ.get("TOOLBRIDGE_ADMIN_KEY", "")
+                oper_k = os.environ.get("TOOLBRIDGE_OPERATOR_KEY", "")
+                ro_k = os.environ.get("TOOLBRIDGE_READONLY_KEY", "")
+                dev_script = (
+                    f'<script id="tb-env-keys">\n'
+                    f'  window.__TOOLBRIDGE_DEV_KEYS__ = {{\n'
+                    f'    admin: "{admin_k}",\n'
+                    f'    operator: "{oper_k}",\n'
+                    f'    readonly: "{ro_k}"\n'
+                    f'  }};\n'
+                    f'</script>\n'
+                )
+                if "</head>" in content:
+                    content = content.replace("</head>", f"{dev_script}</head>", 1)
+                else:
+                    content = dev_script + content
 
             return HTMLResponse(content=content, media_type="text/html")
 
@@ -173,9 +223,31 @@ app = create_app()
 
 def main() -> None:
     """Run the management API server."""
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except Exception:
+        pass
+
+    # Provide safe development defaults if running locally without keys configured
+    if not os.environ.get("TOOLBRIDGE_ADMIN_KEY"):
+        os.environ.setdefault("TOOLBRIDGE_ADMIN_KEY", "toolbridge_admin_sec_token_9999_key_prod_v1")
+        os.environ.setdefault("TOOLBRIDGE_OPERATOR_KEY", "toolbridge_operator_sec_token_8888_prod_v1")
+        os.environ.setdefault("TOOLBRIDGE_READONLY_KEY", "toolbridge_readonly_sec_token_7777_prod_v1")
+
     host = os.environ.get("TOOLBRIDGE_API_HOST", "127.0.0.1")
-    port = int(os.environ.get("TOOLBRIDGE_API_PORT", 8000))
-    uvicorn.run("toolbridge.api.app:app", host=host, port=port, reload=False)
+    port_str = os.environ.get("PORT") or os.environ.get("TOOLBRIDGE_API_PORT", "8000")
+    port = int(port_str)
+    ssl_keyfile = os.environ.get("TOOLBRIDGE_SSL_KEYFILE")
+    ssl_certfile = os.environ.get("TOOLBRIDGE_SSL_CERTFILE")
+    uvicorn.run(
+        "toolbridge.api.app:app",
+        host=host,
+        port=port,
+        reload=False,
+        ssl_keyfile=ssl_keyfile,
+        ssl_certfile=ssl_certfile,
+    )
 
 
 if __name__ == "__main__":

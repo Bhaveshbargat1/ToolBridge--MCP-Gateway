@@ -15,13 +15,16 @@
 
 - [Architectural Overview](#-architectural-overview)
 - [Key Features](#-key-features)
+- [MCP & REST API Developer Guide (MCP_DOCS.md)](MCP_DOCS.md)
 - [Security Guardrails & Defense-in-Depth](#-security-guardrails--defense-in-depth)
 - [Prerequisites & Environment Setup](#-prerequisites--environment-setup)
 - [Running the Gateway & Services](#-running-the-gateway--services)
   - [1. Downstream MCP Gateway (stdio)](#1-downstream-mcp-gateway-stdio)
-  - [2. FastAPI Management & Audit API](#2-fastapi-management--audit-api)
+  - [2. FastAPI Management & Audit API & Web Control Center](#2-fastapi-management--audit-api)
   - [3. Streamlit Observability Dashboard](#3-streamlit-observability-dashboard)
+- [Cloud Deployment (Render Blueprint)](#-cloud-deployment-render-blueprint)
 - [Claude Desktop Integration](#-claude-desktop-integration)
+- [TermiCode AI Integration & Local Companion](#-termicode-ai-integration)
 - [End-to-End Demo Workflow](#-end-to-end-demo-workflow)
 - [Test Suite & Quality Verification](#-test-suite--quality-verification)
 - [Honest Production Readiness & Limitations](#-honest-production-readiness--limitations)
@@ -213,6 +216,30 @@ python run_demo.py dashboard
 Dashboard opens in your browser at:
 👉 **`http://127.0.0.1:8501`** (Protected by Admin API Key Gate)
 
+### 4. Web Control Center (Built-in HTML UI)
+Open **`http://127.0.0.1:8000/`** for the responsive Web Control Center:
+- **Safe Public Demo Mode:** Explore registered servers, view tool schemas, and inspect audit logs without exposing server credentials.
+- **1-Click Security Scenarios:** Test SQL injection prevention, directory traversal blocking, and RBAC 403 authorization denies with live visual output.
+- **Live Companion Bridge:** Connect directly to local TermiCode companion instances via `http://127.0.0.1:8765`.
+
+---
+
+## ☁️ Cloud Deployment (Render Blueprint)
+
+ToolBridge includes an official Render Blueprint specification (`render.yaml`) for zero-friction cloud deployment.
+
+### 1-Click Setup:
+1. Connect this repository to your Render dashboard at **https://dashboard.render.com**.
+2. Select **New +** → **Blueprint**.
+3. Render automatically provisions:
+   - `toolbridge-gateway`: Web service (FastAPI + Web UI, Port 8000, persistent SQLite disk `/app/data`).
+   - `toolbridge-dashboard`: Web service (Streamlit observability control plane, Port 8501).
+4. Verify deployment health:
+   ```bash
+   curl -f https://toolbridge-gateway.onrender.com/health
+   ```
+5. Full instructions: See [DEPLOYMENT_RENDER.md](DEPLOYMENT_RENDER.md).
+
 ---
 
 ## 🤖 Claude Desktop Integration
@@ -244,6 +271,17 @@ To expose all ToolBridge upstream tools (Filesystem, PostgreSQL, GitHub) to **Cl
 > Replace `<absolute-path-to-toolbridge-repo>` with the absolute path to your cloned ToolBridge repository. If `FILESYSTEM_SANDBOX_ROOT` is relative, ToolBridge automatically anchors it to the project root directory.
 
 Restart Claude Desktop, and click the hammer icon 🔨 to verify that all namespaced tools appear automatically!
+
+---
+
+## 🤖 TermiCode AI Integration
+
+Autonomous coding agents such as **[TermiCode AI](../Termicode%20AI/README.md)** consume ToolBridge as an enterprise tool gateway:
+
+- **Integration Specification:** Full endpoint contracts, request/response JSON schemas, and security requirements are documented in **[docs/INTEGRATION.md](docs/INTEGRATION.md)**.
+- **REST Gateway (Port 8000):** Agents issue `GET /api/v1/tools` to discover available upstream tools and `POST /api/v1/tools/invoke` with an `X-API-Key` header (`TOOLBRIDGE_OPERATOR_KEY` or `TOOLBRIDGE_READONLY_KEY`).
+- **Downstream MCP stdio:** Agents can also spawn `python -m toolbridge.server.gateway` as a child process using standard MCP JSON-RPC 2.0 protocol over `stdio`.
+- **Pre-flight & Audit:** All agent invocations are pre-flight validated against dynamic JSON schemas, rate limited, scrubbed of credentials, and recorded in SQLite (`data/toolbridge.db`).
 
 ---
 

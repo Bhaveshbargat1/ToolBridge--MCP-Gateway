@@ -104,7 +104,14 @@ st.markdown(
 # -----------------------------------------------------------------------------
 # Helper Functions: API & Database Operations
 # -----------------------------------------------------------------------------
-DEFAULT_API_URL = "http://127.0.0.1:8000"
+_raw_api_url = os.environ.get("TOOLBRIDGE_API_URL", "").strip()
+if _raw_api_url:
+    if not _raw_api_url.startswith(("http://", "https://")):
+        DEFAULT_API_URL = f"https://{_raw_api_url}" if ".onrender.com" in _raw_api_url else f"http://{_raw_api_url}"
+    else:
+        DEFAULT_API_URL = _raw_api_url
+else:
+    DEFAULT_API_URL = "http://127.0.0.1:8000"
 CONFIGURED_ADMIN_KEY = os.environ.get("TOOLBRIDGE_ADMIN_KEY", "").strip()
 try:
     if not CONFIGURED_ADMIN_KEY and hasattr(st, "secrets") and "TOOLBRIDGE_ADMIN_KEY" in st.secrets:
@@ -546,6 +553,30 @@ with tab_overview:
             - **Database Protection**: `sqlparse` AST parsing rejects DML, DDL, and stacked statements.
             - **Secret Scrubbing**: Automatic regex redaction (`***REDACTED***`) before database persistence.
             - **Rate Limiting**: Sliding window per caller ID (60 requests/min default).
+            """
+        )
+
+    st.markdown("---")
+    with st.expander("🔌 Connect with TermiCode AI & Downstream MCP Clients", expanded=False):
+        st.markdown(
+            """
+            #### 🤖 Connecting TermiCode AI (Terminal Coding Assistant)
+            TermiCode AI connects natively to ToolBridge over the REST Gateway:
+
+            1. **Add Gateway Server to TermiCode:**
+               ```bash
+               termicode toolbridge add-server gateway http://127.0.0.1:8000 --token toolbridge_adm_key_32_characters_minimum_len_prod
+               ```
+            2. **Discover All Namespaced Tools:**
+               ```bash
+               termicode toolbridge list-tools gateway
+               ```
+            3. **Execute a Tool Call Directly:**
+               ```bash
+               termicode toolbridge call-tool gateway filesystem__read_file '{"path": "README.md"}'
+               ```
+            4. **Conversational Multi-Turn Execution:**
+               Launch `termicode chat` and use `/mcp list` or `/mcp call` to interact with ToolBridge tools during agent problem solving.
             """
         )
 

@@ -65,6 +65,14 @@ async def invoke_tool(
 
     # 2. Tool Existence Verification
     tool = await registry.get_tool(tool_name)
+    if not tool and "__" not in tool_name:
+        all_tools = await registry.get_all_tools()
+        for t in all_tools:
+            if t.original_name == tool_name:
+                tool = t
+                tool_name = t.namespaced_name
+                break
+
     if not tool:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

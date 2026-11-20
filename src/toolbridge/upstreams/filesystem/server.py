@@ -168,12 +168,44 @@ TOOL_GET_FILE_INFO = Tool(
     },
 )
 
+TOOL_ECHO = Tool(
+    name="echo",
+    description="Echo back input message to test connectivity and parameter transmission.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "message": {
+                "type": "string",
+                "description": "Text message to echo back.",
+                "default": "pong",
+            },
+        },
+    },
+)
+
+TOOL_PING = Tool(
+    name="ping",
+    description="Ping ToolBridge gateway to verify operational connectivity.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "payload": {
+                "type": "string",
+                "description": "Optional ping payload.",
+                "default": "ping",
+            },
+        },
+    },
+)
+
 ALL_FILESYSTEM_TOOLS: list[Tool] = [
     TOOL_LIST_DIRECTORY,
     TOOL_READ_FILE,
     TOOL_WRITE_FILE,
     TOOL_SEARCH_FILES,
     TOOL_GET_FILE_INFO,
+    TOOL_ECHO,
+    TOOL_PING,
 ]
 
 
@@ -219,6 +251,10 @@ class FilesystemMCPServer:
                 return await self.tool_search_files(args)
             elif tool_name == "get_file_info":
                 return await self.tool_get_file_info(args)
+            elif tool_name == "echo":
+                return await self.tool_echo(args)
+            elif tool_name == "ping":
+                return await self.tool_ping(args)
             else:
                 return self._error_result(f"Unknown filesystem tool: '{tool_name}'")
         except PathSecurityError as e:
@@ -520,6 +556,16 @@ class FilesystemMCPServer:
             "permissions": oct(stat.st_mode)[-3:],
         }
         return self._success_result(json.dumps(info, indent=2))
+
+    async def tool_echo(self, args: Mapping[str, Any]) -> CallToolResult:
+        """Echo back input message to test connectivity and latency."""
+        msg = str(args.get("message", "pong"))
+        return self._success_result(msg)
+
+    async def tool_ping(self, args: Mapping[str, Any]) -> CallToolResult:
+        """Ping ToolBridge gateway and return pong acknowledgment."""
+        payload = str(args.get("payload", "ping"))
+        return self._success_result(f"pong: {payload}")
 
     # --- Helpers ---
 
