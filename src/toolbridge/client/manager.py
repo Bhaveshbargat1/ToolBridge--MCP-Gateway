@@ -9,6 +9,7 @@ from typing import Any
 
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 from mcp.types import (
     CallToolResult,
     CancelledNotification,
@@ -20,6 +21,7 @@ from mcp.types import (
 from toolbridge.client.discovery import ToolDiscoveryEngine
 from toolbridge.client.registry import ServerRegistry
 from toolbridge.models.server import ServerStatus, TransportType, UpstreamServerConfig
+from toolbridge.security.ssrf import SSRFProtectionError, validate_endpoint_url
 
 logger = logging.getLogger(__name__)
 
@@ -125,33 +127,70 @@ class MCPClientManager:
         ready_event: asyncio.Event,
         stop_event: asyncio.Event,
     ) -> None:
-        """Dedicated long-lived owner task for stdio_client and ClientSession."""
-        if config.transport != TransportType.STDIO:
+        """Dedicated long-lived owner task for stdio_client or streamable_http_client and ClientSession."""
+        if config.transport == TransportType.SSE:
+            err_msg = "Transport 'sse' is not supported in Phase 5B."
+            logger.error(err_msg)
+            await self.registry.update_status(server_id, ServerStatus.FAILED, error=err_msg)
+            ready_event.set()
+            return
+
+        if config.transport not in (TransportType.STDIO, TransportType.STREAMABLE_HTTP):
             err_msg = f"Transport '{config.transport}' is not yet supported in ClientManager."
             logger.error(err_msg)
             await self.registry.update_status(server_id, ServerStatus.FAILED, error=err_msg)
             ready_event.set()
             return
 
-        if not config.command:
-            err_msg = f"Server '{server_id}' specifies stdio transport but no command."
-            logger.error(err_msg)
-            await self.registry.update_status(server_id, ServerStatus.FAILED, error=err_msg)
-            ready_event.set()
-            return
+        stdio_params: StdioServerParameters | None = None
+        http_headers: dict[str, str] = {}
 
-        safe_env_keys = {
-            "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
-            "HOME", "USERPROFILE", "PYTHONPATH", "LANG", "LC_ALL",
-        }
-        base_env = {k: v for k, v in os.environ.items() if k in safe_env_keys}
-        env = {**base_env, **config.env, "PYTHONUNBUFFERED": "1"}
+        if config.transport == TransportType.STDIO:
+            if not config.command:
+                err_msg = f"Server '{server_id}' specifies stdio transport but no command."
+                logger.error(err_msg)
+                await self.registry.update_status(server_id, ServerStatus.FAILED, error=err_msg)
+                ready_event.set()
+                return
 
-        params = StdioServerParameters(
-            command=config.command,
-            args=config.args,
-            env=env,
-        )
+            safe_env_keys = {
+                "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
+                "HOME", "USERPROFILE", "PYTHONPATH", "LANG", "LC_ALL",
+            }
+            base_env = {k: v for k, v in os.environ.items() if k in safe_env_keys}
+            env = {**base_env, **config.env, "PYTHONUNBUFFERED": "1"}
+
+            stdio_params = StdioServerParameters(
+                command=config.command,
+                args=config.args,
+                env=env,
+            )
+
+        elif config.transport == TransportType.STREAMABLE_HTTP:
+            if not config.url:
+                err_msg = f"Server '{server_id}' specifies streamable_http transport but no endpoint URL."
+                logger.error(err_msg)
+                await self.registry.update_status(server_id, ServerStatus.FAILED, error=err_msg)
+                ready_event.set()
+                return
+
+            try:
+                validate_endpoint_url(config.url)
+            except SSRFProtectionError as exc:
+                err_msg = f"SSRF validation blocked connection for server '{server_id}': {exc}"
+                logger.error(err_msg)
+                await self.registry.update_status(server_id, ServerStatus.FAILED, error=err_msg)
+                ready_event.set()
+                return
+
+            for k, v in (config.env or {}).items():
+                if not isinstance(v, str):
+                    continue
+                k_lower = k.lower()
+                if k_lower in ("auth_token", "bearer_token", "token") and "authorization" not in {x.lower() for x in http_headers}:
+                    http_headers["Authorization"] = f"Bearer {v}"
+                else:
+                    http_headers[k] = v
 
         async def _notification_handler(notification: Any) -> None:
             # Handle upstream notifications/tools/list_changed
@@ -165,23 +204,31 @@ class MCPClientManager:
                     except Exception as exc:
                         logger.warning(f"Failed to refresh tools for '{server_id}': {exc}")
 
+        async def _run_session(read_stream: Any, write_stream: Any) -> None:
+            async with ClientSession(read_stream, write_stream, message_handler=_notification_handler) as session:
+                await asyncio.wait_for(session.initialize(), timeout=config.timeout_seconds)
+
+                tools = await ToolDiscoveryEngine.discover_tools(session, server_id)
+
+                worker = self._workers.get(server_id)
+                if worker:
+                    worker.session = session
+
+                await self.registry.update_status(server_id, ServerStatus.CONNECTED)
+                await self.registry.register_tools(server_id, tools)
+                ready_event.set()
+
+                # Remain alive until explicitly asked to stop
+                await stop_event.wait()
+
         try:
-            async with stdio_client(params) as (read_stream, write_stream):
-                async with ClientSession(read_stream, write_stream, message_handler=_notification_handler) as session:
-                    await asyncio.wait_for(session.initialize(), timeout=config.timeout_seconds)
-
-                    tools = await ToolDiscoveryEngine.discover_tools(session, server_id)
-
-                    worker = self._workers.get(server_id)
-                    if worker:
-                        worker.session = session
-
-                    await self.registry.update_status(server_id, ServerStatus.CONNECTED)
-                    await self.registry.register_tools(server_id, tools)
-                    ready_event.set()
-
-                    # Remain alive until explicitly asked to stop
-                    await stop_event.wait()
+            if config.transport == TransportType.STDIO and stdio_params is not None:
+                async with stdio_client(stdio_params) as (read_stream, write_stream):
+                    await _run_session(read_stream, write_stream)
+            elif config.transport == TransportType.STREAMABLE_HTTP and config.url:
+                async with create_mcp_http_client(headers=http_headers or None) as http_client:
+                    async with streamable_http_client(config.url, http_client=http_client) as (read_stream, write_stream):
+                        await _run_session(read_stream, write_stream)
 
         except Exception as e:
             logger.error(f"Upstream server '{server_id}' crashed or encountered error: {e}", exc_info=True)
@@ -366,6 +413,8 @@ class MCPClientManager:
                     safe_error = "Server executable or module not found"
                 elif "permission" in raw_err or "access denied" in raw_err:
                     safe_error = "Permission denied"
+                elif "ssrf" in raw_err or "disallowed" in raw_err or "forbidden" in raw_err:
+                    safe_error = "Blocked by security policy (SSRF)"
                 else:
                     safe_error = "Upstream connection error"
 

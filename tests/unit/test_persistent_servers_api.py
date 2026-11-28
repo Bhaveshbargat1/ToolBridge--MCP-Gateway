@@ -181,7 +181,7 @@ async def test_input_validation(api_env):
     }
     res = await client.post("/api/v1/servers", json=bad_transport, headers={"X-API-Key": ADMIN_KEY})
     assert res.status_code == 400
-    assert "not supported in Phase 5A" in res.json()["detail"]
+    assert "not supported" in res.json()["detail"]
 
     # 2. Server ID with double underscores
     bad_id = {

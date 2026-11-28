@@ -31,6 +31,7 @@ from toolbridge.models.server import (
 )
 from toolbridge.security.audit_service import AuditService
 from toolbridge.security.crypto import is_sensitive_key
+from toolbridge.security.ssrf import SSRFProtectionError, validate_endpoint_url
 
 logger = logging.getLogger("toolbridge.api.servers")
 
@@ -44,6 +45,7 @@ DISALLOWED_EVAL_FLAGS: Final[set[str]] = {"-c", "-e", "--eval", "/c", "-r"}
 class UpstreamServerUpdate(BaseModel):
     """Payload for updating an existing upstream server configuration."""
     name: str | None = PydanticField(default=None, description="Human-readable server name")
+    transport: TransportType | None = PydanticField(default=None, description="Transport type")
     command: str | None = PydanticField(default=None, description="Executable command for stdio")
     args: list[str] | None = PydanticField(default=None, description="Command arguments")
     env: dict[str, str] | None = PydanticField(default=None, description="Environment variables")
@@ -88,11 +90,15 @@ def sanitize_server_info(info: UpstreamServerInfo) -> dict[str, Any]:
 
 def validate_server_config(config: UpstreamServerConfig) -> None:
     """Validate server configuration against command injection, shell metacharacters, and bad identifiers."""
-    # Transport validation: Phase 5A strictly supports stdio
-    if config.transport != TransportType.STDIO:
+    if config.transport == TransportType.SSE:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Transport type '{config.transport}' is not supported in Phase 5A. Only 'stdio' is currently supported.",
+            detail="Transport 'sse' is not supported in Phase 5B.",
+        )
+    if config.transport not in (TransportType.STDIO, TransportType.STREAMABLE_HTTP):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Transport type '{config.transport}' is not supported. Supported transports: 'stdio', 'streamable_http'.",
         )
 
     # Forbid '__' in server ID and validate identifier
@@ -107,8 +113,25 @@ def validate_server_config(config: UpstreamServerConfig) -> None:
             detail=f"Server ID '{config.id}' must match pattern ^[a-zA-Z0-9_-]{{1,64}}$.",
         )
 
-    # Command and arguments validation
-    if config.command:
+    if config.transport == TransportType.STREAMABLE_HTTP:
+        if not config.url:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Endpoint URL is required for streamable_http transport.",
+            )
+        try:
+            validate_endpoint_url(config.url)
+        except SSRFProtectionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid or disallowed endpoint URL: {exc}",
+            )
+    elif config.transport == TransportType.STDIO:
+        if not config.command:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Command is required for stdio transport.",
+            )
         # Check shell metacharacters in command
         if any(ch in config.command for ch in SHELL_METACHARS):
             raise HTTPException(
@@ -255,7 +278,7 @@ async def update_server(
     new_cfg = UpstreamServerConfig(
         id=server_id,
         name=update.name if update.name is not None else current_cfg.name,
-        transport=current_cfg.transport,
+        transport=update.transport if update.transport is not None else current_cfg.transport,
         command=update.command if update.command is not None else current_cfg.command,
         args=update.args if update.args is not None else current_cfg.args,
         env=update.env if update.env is not None else current_cfg.env,

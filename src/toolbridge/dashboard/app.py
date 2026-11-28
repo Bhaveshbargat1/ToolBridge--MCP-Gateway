@@ -597,10 +597,12 @@ with tab_servers:
                 with f_c1:
                     new_id = st.text_input("Server ID", placeholder="e.g. filesystem-v2", help="Alphanumeric identifier with hyphens/underscores. No double underscores.")
                     new_name = st.text_input("Display Name", placeholder="e.g. Sandboxed Filesystem Server")
-                    new_cmd = st.text_input("Executable Command", value=sys.executable, help="Executable path to spawn the stdio MCP server process.")
+                    new_transport = st.selectbox("Transport Type", options=["stdio", "streamable_http"], help="Choose stdio for local subprocess or streamable_http for HTTP MCP endpoint.")
+                    new_cmd = st.text_input("Executable Command (for stdio)", value=sys.executable, help="Executable path to spawn the stdio MCP server process.")
                 with f_c2:
-                    new_args_raw = st.text_input("Command Arguments", placeholder="e.g. -m, toolbridge.upstreams.filesystem.server", help="Comma-separated or space-separated arguments.")
-                    new_env_raw = st.text_area("Environment Variables (JSON)", placeholder='{"FILESYSTEM_SANDBOX_ROOT": "./sandbox"}', help="JSON dictionary of environment variables.")
+                    new_url = st.text_input("Endpoint URL (for streamable_http)", placeholder="e.g. http://127.0.0.1:8999/mcp", help="HTTP(S) URL for MCP Streamable HTTP endpoint.")
+                    new_args_raw = st.text_input("Command Arguments (for stdio)", placeholder="e.g. -m, toolbridge.upstreams.filesystem.server", help="Comma-separated or space-separated arguments.")
+                    new_env_raw = st.text_area("Environment / Headers (JSON)", placeholder='{"FILESYSTEM_SANDBOX_ROOT": "./sandbox"} or {"Authorization": "Bearer token"}', help="JSON dictionary of headers or environment variables.")
                     new_enabled = st.checkbox("Enable server immediately", value=True)
 
                 btn_register = st.form_submit_button("Register & Save Server", type="primary")
@@ -609,6 +611,7 @@ with tab_servers:
                     clean_id = new_id.strip()
                     clean_name = new_name.strip() or clean_id
                     clean_cmd = new_cmd.strip() or sys.executable
+                    clean_url = new_url.strip()
 
                     # Parse arguments
                     if "," in new_args_raw:
@@ -636,16 +639,28 @@ with tab_servers:
                             st.error("Server ID cannot be empty.")
                         elif "__" in clean_id:
                             st.error("Server ID cannot contain double underscores ('__').")
+                        elif new_transport == "streamable_http" and not clean_url:
+                            st.error("Endpoint URL is required for streamable_http transport.")
                         else:
-                            payload = {
-                                "id": clean_id,
-                                "name": clean_name,
-                                "transport": "stdio",
-                                "command": clean_cmd,
-                                "args": clean_args,
-                                "env": clean_env,
-                                "enabled": new_enabled,
-                            }
+                            if new_transport == "streamable_http":
+                                payload = {
+                                    "id": clean_id,
+                                    "name": clean_name,
+                                    "transport": "streamable_http",
+                                    "url": clean_url,
+                                    "env": clean_env,
+                                    "enabled": new_enabled,
+                                }
+                            else:
+                                payload = {
+                                    "id": clean_id,
+                                    "name": clean_name,
+                                    "transport": "stdio",
+                                    "command": clean_cmd,
+                                    "args": clean_args,
+                                    "env": clean_env,
+                                    "enabled": new_enabled,
+                                }
                             ok, msg = register_api_server(api_base_url, api_key_input, payload)
                             if ok:
                                 st.success(f"Server '{clean_id}' registered and saved successfully!")
@@ -674,6 +689,7 @@ with tab_servers:
                 s_status = str(srv.get("status", "disconnected")).lower()
                 s_transport = cfg.get("transport", cfg.get("transport_type", "stdio"))
                 s_command = cfg.get("command", "python")
+                s_url = cfg.get("url") or cfg.get("endpoint") or ""
                 s_args = cfg.get("args", [])
                 s_enabled = bool(cfg.get("enabled", True))
                 s_tools = srv.get("tool_count", 0)
@@ -683,7 +699,10 @@ with tab_servers:
                     c1, c2, c3, c4 = st.columns([3, 2, 2, 3])
                     with c1:
                         st.markdown(f"**{s_name}** (`{s_id}`)")
-                        st.caption(f"Transport: `{s_transport}` | Command: `{s_command}`")
+                        if s_transport == "streamable_http":
+                            st.caption(f"Transport: `{s_transport}` | URL: `{s_url}`")
+                        else:
+                            st.caption(f"Transport: `{s_transport}` | Command: `{s_command}`")
                     with c2:
                         if s_status == "connected":
                             st.markdown('<span class="status-badge-ok">🟢 CONNECTED</span>', unsafe_allow_html=True)
@@ -732,10 +751,14 @@ with tab_servers:
 
                     # Detailed settings & configuration expander
                     with st.expander(f"⚙️ Details & Settings for `{s_id}`", expanded=False):
-                        st.write(f"- **Arguments**: `{s_args}`")
+                        if s_transport == "streamable_http":
+                            st.write(f"- **Endpoint URL**: `{s_url}`")
+                        else:
+                            st.write(f"- **Command**: `{s_command}`")
+                            st.write(f"- **Arguments**: `{s_args}`")
                         st.write(f"- **Timeout**: `{cfg.get('timeout_seconds', 30.0)}s`")
                         if s_env:
-                            st.markdown("**Environment Variables** *(sensitive values masked)*:")
+                            st.markdown("**Environment / Headers** *(sensitive values masked)*:")
                             st.json(s_env)
 
                         # Edit configuration form
@@ -744,24 +767,39 @@ with tab_servers:
                             ed_c1, ed_c2 = st.columns(2)
                             with ed_c1:
                                 ed_name = st.text_input("Name", value=s_name, key=f"ed_name_{s_id}")
-                                ed_cmd = st.text_input("Command", value=s_command, key=f"ed_cmd_{s_id}")
+                                if s_transport == "streamable_http":
+                                    ed_url = st.text_input("Endpoint URL", value=s_url, key=f"ed_url_{s_id}")
+                                    ed_cmd = ""
+                                else:
+                                    ed_cmd = st.text_input("Command", value=s_command, key=f"ed_cmd_{s_id}")
+                                    ed_url = ""
                             with ed_c2:
-                                ed_args_str = st.text_input("Arguments (comma-separated)", value=", ".join(s_args) if isinstance(s_args, list) else str(s_args), key=f"ed_args_{s_id}")
+                                if s_transport == "streamable_http":
+                                    ed_args_str = ""
+                                else:
+                                    ed_args_str = st.text_input("Arguments (comma-separated)", value=", ".join(s_args) if isinstance(s_args, list) else str(s_args), key=f"ed_args_{s_id}")
                                 ed_timeout = st.number_input("Timeout (seconds)", value=float(cfg.get("timeout_seconds", 30.0)), min_value=1.0, max_value=300.0, key=f"ed_to_{s_id}")
 
                             btn_save_ed = st.form_submit_button("Save Changes")
                             if btn_save_ed:
-                                if "," in ed_args_str:
-                                    parsed_ed_args = [a.strip() for a in ed_args_str.split(",") if a.strip()]
+                                if s_transport == "streamable_http":
+                                    update_payload = {
+                                        "name": ed_name.strip() or s_name,
+                                        "url": ed_url.strip() or s_url,
+                                        "timeout_seconds": float(ed_timeout),
+                                    }
                                 else:
-                                    parsed_ed_args = ed_args_str.split() if ed_args_str.strip() else []
+                                    if "," in ed_args_str:
+                                        parsed_ed_args = [a.strip() for a in ed_args_str.split(",") if a.strip()]
+                                    else:
+                                        parsed_ed_args = ed_args_str.split() if ed_args_str.strip() else []
 
-                                update_payload = {
-                                    "name": ed_name.strip() or s_name,
-                                    "command": ed_cmd.strip() or s_command,
-                                    "args": parsed_ed_args,
-                                    "timeout_seconds": float(ed_timeout),
-                                }
+                                    update_payload = {
+                                        "name": ed_name.strip() or s_name,
+                                        "command": ed_cmd.strip() or s_command,
+                                        "args": parsed_ed_args,
+                                        "timeout_seconds": float(ed_timeout),
+                                    }
                                 ok, msg = update_api_server(api_base_url, api_key_input, s_id, update_payload)
                                 if ok:
                                     st.success(f"Configuration for '{s_id}' updated successfully!")
