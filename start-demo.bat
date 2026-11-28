@@ -8,7 +8,7 @@ echo ===========================================================================
 echo.
 echo   [1] Launch ToolBridge Gateway API + Web UI (http://localhost:8000)
 echo   [2] Launch Streamlit Observability Dashboard (http://localhost:8501)
-echo   [3] Run Automated Test Suite (209 passing tests)
+echo   [3] Run Automated Test Suite (286 passing tests)
 echo   [0] Exit
 echo.
 echo ===============================================================================
