@@ -251,18 +251,19 @@ async def test_rate_limiting_enforcement(api_client):
 
 @pytest.mark.integration
 @pytest.mark.asyncio
-async def test_serve_web_index_with_injected_dev_keys(api_client):
-    """Verify GET / returns web frontend with active keys injected for local dev."""
+async def test_serve_web_index_never_injects_secrets(api_client):
+    """Verify GET / serves web frontend with zero server-side credentials or dev keys."""
     client, _, _, _ = api_client
     res = await client.get("/")
     assert res.status_code == 200
     assert "text/html" in res.headers.get("content-type", "")
     html = res.text
     assert "ToolBridge" in html
-    assert "window.__TOOLBRIDGE_DEV_KEYS__" in html
-    assert ADMIN_KEY in html
-    assert OPERATOR_KEY in html
-    assert READONLY_KEY in html
+    assert "window.__TOOLBRIDGE_DEV_KEYS__" not in html
+    assert 'id="tb-env-keys"' not in html
+    assert ADMIN_KEY not in html
+    assert OPERATOR_KEY not in html
+    assert READONLY_KEY not in html
 
 
 @pytest.mark.integration

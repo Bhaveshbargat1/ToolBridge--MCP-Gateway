@@ -25,12 +25,49 @@ from toolbridge.security.rate_limiter import RateLimitExceededError, SlidingWind
 logger = logging.getLogger("toolbridge.api")
 
 
+def validate_startup_credentials() -> None:
+    """Validate that required role API keys are set and meet security requirements.
+
+    Fails startup immediately if required credentials are missing, too short, or use
+    known insecure placeholders. Never prints actual secrets in logs or exceptions.
+    """
+    required_keys = ("TOOLBRIDGE_ADMIN_KEY", "TOOLBRIDGE_OPERATOR_KEY", "TOOLBRIDGE_READONLY_KEY")
+    missing = [k for k in required_keys if not os.environ.get(k, "").strip()]
+
+    if missing:
+        error_msg = (
+            f"Startup Error: Missing required API keys in environment: {', '.join(missing)}.\n"
+            f"ToolBridge requires all three role keys to be defined (minimum 32 characters each):\n"
+            f"  - TOOLBRIDGE_ADMIN_KEY\n"
+            f"  - TOOLBRIDGE_OPERATOR_KEY\n"
+            f"  - TOOLBRIDGE_READONLY_KEY\n"
+            f"Please configure them in your .env file or export them in your environment before starting the server.\n"
+            f"Example (generate secure keys with `python -c \"import secrets; print(secrets.token_hex(32))\"`):\n"
+            f"  TOOLBRIDGE_ADMIN_KEY=<secure-32-char-key>\n"
+            f"  TOOLBRIDGE_OPERATOR_KEY=<secure-32-char-key>\n"
+            f"  TOOLBRIDGE_READONLY_KEY=<secure-32-char-key>"
+        )
+        logger.critical(f"Startup failed: Missing required API keys: {', '.join(missing)}")
+        raise RuntimeError(error_msg)
+
+    from toolbridge.api.auth import get_configured_api_keys
+
+    try:
+        get_configured_api_keys()
+    except ValueError as e:
+        logger.critical("Startup failed: Configured API keys failed validation.")
+        raise RuntimeError(
+            f"Startup Error: Insecure or invalid API key configuration: {e}\n"
+            f"All role keys (TOOLBRIDGE_ADMIN_KEY, TOOLBRIDGE_OPERATOR_KEY, TOOLBRIDGE_READONLY_KEY) "
+            f"must be at least 32 characters long and not use predictable placeholders."
+        ) from e
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Manage application startup and shutdown lifecycle."""
     # 0. Enforce API key configuration at startup - fail fast if missing or insecure
-    from toolbridge.api.auth import get_configured_api_keys
-    get_configured_api_keys()
+    validate_startup_credentials()
 
     logger.info("Initializing ToolBridge Management Service & Database...")
     await init_db()
@@ -187,33 +224,8 @@ def create_app(
                 except Exception:
                     return HTMLResponse(content="<h1>ToolBridge Web Control Center</h1>", status_code=200)
 
-            # Security control: In production, on Render, or when TOOLBRIDGE_DEV_UI_KEYS=false,
-            # NEVER inject administrative secrets into HTML served to public clients.
-            is_prod = (
-                os.environ.get("TOOLBRIDGE_ENVIRONMENT", "development").lower() == "production"
-                or os.environ.get("RENDER") is not None
-                or os.environ.get("TOOLBRIDGE_DEV_UI_KEYS", "").lower() == "false"
-            )
-
-            if not is_prod:
-                # Inject active keys for local development testing only
-                admin_k = os.environ.get("TOOLBRIDGE_ADMIN_KEY", "")
-                oper_k = os.environ.get("TOOLBRIDGE_OPERATOR_KEY", "")
-                ro_k = os.environ.get("TOOLBRIDGE_READONLY_KEY", "")
-                dev_script = (
-                    f'<script id="tb-env-keys">\n'
-                    f'  window.__TOOLBRIDGE_DEV_KEYS__ = {{\n'
-                    f'    admin: "{admin_k}",\n'
-                    f'    operator: "{oper_k}",\n'
-                    f'    readonly: "{ro_k}"\n'
-                    f'  }};\n'
-                    f'</script>\n'
-                )
-                if "</head>" in content:
-                    content = content.replace("</head>", f"{dev_script}</head>", 1)
-                else:
-                    content = dev_script + content
-
+            # Security Control: In accordance with Phase 2 Credential Hardening,
+            # NEVER inject server-side credentials or dev keys into HTML, scripts, or client DOM.
             return HTMLResponse(content=content, media_type="text/html")
 
     return app
@@ -230,11 +242,8 @@ def main() -> None:
     except Exception:
         pass
 
-    # Provide safe development defaults if running locally without keys configured
-    if not os.environ.get("TOOLBRIDGE_ADMIN_KEY"):
-        os.environ.setdefault("TOOLBRIDGE_ADMIN_KEY", "toolbridge_admin_sec_token_9999_key_prod_v1")
-        os.environ.setdefault("TOOLBRIDGE_OPERATOR_KEY", "toolbridge_operator_sec_token_8888_prod_v1")
-        os.environ.setdefault("TOOLBRIDGE_READONLY_KEY", "toolbridge_readonly_sec_token_7777_prod_v1")
+    # Fail fast if required credentials are not configured or invalid
+    validate_startup_credentials()
 
     host = os.environ.get("TOOLBRIDGE_API_HOST", "127.0.0.1")
     port_str = os.environ.get("PORT") or os.environ.get("TOOLBRIDGE_API_PORT", "8000")

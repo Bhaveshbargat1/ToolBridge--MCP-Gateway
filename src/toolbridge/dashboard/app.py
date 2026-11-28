@@ -116,9 +116,8 @@ try:
 except Exception:
     pass
 
-# Provide development default matching FastAPI default if unset
-if not CONFIGURED_ADMIN_KEY:
-    CONFIGURED_ADMIN_KEY = "toolbridge_admin_sec_token_9999_key_prod_v1"
+# In accordance with Phase 2 Credential Hardening, never fall back to a hardcoded secret.
+# CONFIGURED_ADMIN_KEY remains empty if not explicitly provided in environment or secrets.
 
 
 def is_admin_authorized(token: str | None) -> bool:

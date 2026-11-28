@@ -344,8 +344,8 @@ flowchart TD
 | **Beginner-Friendly Experience** | `dashboard/app.py`, `static/index.html`| **PARTIALLY WORKING** | Requires manual secret configuration; lacks an automated 1-click quickstart or interactive pairing flow. |
 | **Process State Synchronization** | `server/gateway.py`, `api/app.py` | **BROKEN** | Stdio gateway and FastAPI run separate, desynchronized `ServerRegistry` instances in memory. |
 | **Dashboard Invocation Pipeline** | `dashboard/app.py` | **WORKING** | Decoupled in Phase 1: All invocations route through `POST /api/v1/tools/invoke`. Direct upstream execution removed; clean HTTP 503 offline banner rendered when API is down. |
-| **API Entrypoint Key Fallback** | `api/app.py:234-237` | **BROKEN** | Injects hardcoded static secrets into `os.environ` if environment variables are not supplied. |
-| **DOM Secret Injection** | `api/app.py:198-216` | **BROKEN** | Broadcasts active API keys to client browsers via `window.__TOOLBRIDGE_DEV_KEYS__` in non-prod mode. |
+| **API Entrypoint Key Fallback** | `api/app.py` | **WORKING** | Hardened in Phase 2: Static fallback keys eliminated. `validate_startup_credentials()` fails fast if required keys are missing or insecure without leaking secrets. |
+| **DOM Secret Injection** | `api/app.py`, `static/index.html` | **WORKING** | Hardened in Phase 2: Removed server-side key injection and `window.__TOOLBRIDGE_DEV_KEYS__`. Credentials stored strictly in ephemeral `sessionStorage`. |
 | **Dynamic Server Persistence** | `client/registry.py` | **NOT IMPLEMENTED** | `ServerRegistry` is strictly in-memory; servers registered via `POST /api/v1/servers` vanish upon restart. |
 | **Network MCP Transports (SSE/HTTP)**| `client/manager.py:129-134` | **NOT IMPLEMENTED** | Transports other than `stdio` log an error and mark the server as `FAILED`. |
 
@@ -358,15 +358,13 @@ flowchart TD
    - *Previous Vulnerability:* If the Streamlit dashboard failed to connect to the FastAPI management service, it triggered `invoke_inprocess_tool()`, instantiating upstream servers within Streamlit's process and bypassing all pre-flight `jsonschema` validation, rate limiting, and RBAC policy evaluation.
    - *Phase 1 Resolution:* Completely removed `invoke_inprocess_tool()`, `_record_audit_event()`, and direct server imports. All tool executions now route through `invoke_api_tool()` to `POST /api/v1/tools/invoke`. If FastAPI is offline, the playground renders an explicit 503 "Gateway Backend Offline" warning box and disables the execution button, preserving 100% gateway governance.
 
-2. **Issue P1-2: Hardcoded Default Credentials in CLI Entrypoint (`api/app.py:234-237`)**
-   - *Vulnerability:* If `toolbridge.api.app` is launched without pre-configured environment variables, `main()` injects hardcoded static tokens (`toolbridge_admin_sec_token_9999_key_prod_v1`, etc.) into `os.environ`.
-   - *Impact:* Violates security requirements and allows unauthorized access if deployed without an `.env` file.
-   - *Remediation:* Remove fallback assignments. The service must fail fast during startup with an actionable error: `"Configuration Error: TOOLBRIDGE_ADMIN_KEY, TOOLBRIDGE_OPERATOR_KEY, and TOOLBRIDGE_READONLY_KEY must be defined."`
+2. **Issue P1-2: Hardcoded Default Credentials in CLI Entrypoint (`api/app.py:234-237`) - [RESOLVED IN PHASE 2]**
+   - *Previous Vulnerability:* If `toolbridge.api.app` was launched without pre-configured environment variables, `main()` injected hardcoded static tokens into `os.environ`.
+   - *Phase 2 Resolution:* Removed all fallback key assignments. Implemented `validate_startup_credentials()`, which validates all three keys on startup and fails fast with actionable setup guidance without exposing secrets.
 
-3. **Issue P1-3: Active API Key Injection into Client DOM (`api/app.py:198-216`)**
-   - *Vulnerability:* When `TOOLBRIDGE_ENVIRONMENT` is not `"production"`, `serve_index()` injects active administrative API keys directly into `<script id="tb-env-keys">`.
-   - *Impact:* Anyone opening the web UI in a test or staging environment can view administrative keys via browser devtools.
-   - *Remediation:* Cease all server-side script injection. Require users to enter their key into an interactive input modal saved strictly in `sessionStorage`.
+3. **Issue P1-3: Active API Key Injection into Client DOM (`api/app.py:198-216`) - [RESOLVED IN PHASE 2]**
+   - *Previous Vulnerability:* When `TOOLBRIDGE_ENVIRONMENT` was not `"production"`, `serve_index()` injected active administrative API keys into `<script id="tb-env-keys">`.
+   - *Phase 2 Resolution:* Removed server-side script injection across all environments. Users enter keys into a dedicated modal stored strictly in this browser tab's ephemeral `sessionStorage` (with prominent security documentation); persistent `localStorage` saving was eliminated and stale keys are purged.
 
 4. **Issue P1-4: Process-Local State Desynchronization (`server/gateway.py` vs `api/app.py`)**
    - *Vulnerability:* `run_gateway_stdio()` and `create_app()` each instantiate a fresh `ServerRegistry()` and `MCPClientManager()`.
@@ -427,7 +425,7 @@ To make ToolBridge reliable, production-hardened, and beginner-friendly without 
 ```mermaid
 flowchart LR
     P0["Phase 0\nAudit & Baseline\n(COMPLETED)"] --> P1["Phase 1\nGovernance & Decoupling\n(COMPLETED)"]
-    P1 --> P2["Phase 2\nCredential Hardening\n(Eliminate DOM Secrets)"]
+    P1 --> P2["Phase 2\nCredential Hardening\n(COMPLETED)"]
     P2 --> P3["Phase 3\nHealth & Lifecycle\n(Liveness vs Readiness)"]
     P3 --> P4["Phase 4\nTermiCode Pairing & UX\n(1-Click Beginner Flow)"]
     P4 --> P5["Phase 5\nNetwork Transports\n(SSE & HTTP Multiplexing)"]
@@ -447,12 +445,19 @@ flowchart LR
   - `pytest tests/ -q`: **216 passed** (0 regressions).
   - `ruff check src tests`: Clean (0 errors).
 
-#### Phase 2: Credential Hardening & Secret Protection (Priority: High)
-- **Objective:** Remove hardcoded credentials and prevent DOM key exposure.
-- **Actions:**
-  1. Remove fallback keys from `main()` in `src/toolbridge/api/app.py` (lines 234-237). Require explicit environment variables; fail fast on startup if missing.
-  2. Remove `window.__TOOLBRIDGE_DEV_KEYS__` DOM injection from `src/toolbridge/api/app.py` (lines 198-216).
-  3. Update `src/toolbridge/api/static/index.html` to prompt users for their API key on first launch and store it safely in browser `sessionStorage`.
+#### Phase 2: Credential Hardening & Secret Protection (Priority: High) - [COMPLETED]
+- **Objective:** Remove hardcoded fallback credentials, prevent DOM secret injection, and secure browser-facing credential handling.
+- **Implemented Actions:**
+  1. Removed static fallback keys from `main()` in `src/toolbridge/api/app.py` and `src/toolbridge/dashboard/app.py`.
+  2. Implemented `validate_startup_credentials()` in `src/toolbridge/api/app.py`: fails fast on application startup if required keys are missing, too short (< 32 chars), or match known insecure placeholders, without leaking secrets in logs or errors.
+  3. Permanently removed `window.__TOOLBRIDGE_DEV_KEYS__` and `<script id="tb-env-keys">` DOM injection in `serve_index()` across all environments.
+  4. Updated `src/toolbridge/api/static/index.html` to store keys exclusively in ephemeral `sessionStorage` (with prominent security documentation and tab-scoped lifetime); removed all persistent `localStorage` saving and aggressively purged stale keys.
+  5. Strengthened `SecretSanitizer` and `AuditService` to redact ToolBridge tokens, labeled key patterns, and summary payloads in audit logs.
+  6. Added 16 automated security tests in `tests/security/test_credential_hardening.py` covering fail-fast startup, missing/invalid key errors, zero DOM injection in dev and prod, secret redaction, and RBAC governance.
+- **Verification Results:**
+  - `pytest tests/security/test_credential_hardening.py -v`: 16 passed.
+  - `pytest tests/ -q`: **232 passed** (0 regressions).
+  - `ruff check src tests`: Clean (0 errors).
 
 #### Phase 3: Health Probes & Robust Upstream Lifecycle (Priority: Medium)
 - **Objective:** Prevent false-positive health checks and fix database singleton bugs.
@@ -483,7 +488,8 @@ flowchart LR
 ## Deliverable Summary & Next Steps
 
 - **Phase 0 (Audit & Baseline):** Completed. 209 baseline automated tests passed, git safety branch `backup-phase0-audit` created.
-- **Phase 1 (Governance & Dashboard Decoupling):** Completed. In-process execution bypass removed from Streamlit, pure HTTP routing enforced through `POST /api/v1/tools/invoke`, 7 new integration tests added, full test suite passing (**216 passed in 200.93s**), Ruff static checks clean across `src` and `tests`.
+- **Phase 1 (Governance & Dashboard Decoupling):** Completed. In-process execution bypass removed from Streamlit, pure HTTP routing enforced through `POST /api/v1/tools/invoke`, 7 new integration tests added, full test suite passing (**216 passed in 200.93s**), Ruff static checks clean.
+- **Phase 2 (Credential Hardening & Secret Protection):** Completed. Hardcoded fallback credentials removed from `api/app.py` and `dashboard/app.py`, fail-fast startup credential validation enforced without secret leakage, `window.__TOOLBRIDGE_DEV_KEYS__` DOM injection removed in all environments, ephemeral `sessionStorage` with security documentation implemented, secret redaction expanded, 16 new automated security tests added (**232 total tests passed**), Ruff static checks clean.
 
 Per the instructions:
-> **Phase 1 complete. Execution halted. Awaiting user approval before proceeding to Phase 2 (Credential Hardening & Secret Protection).**
+> **Phase 2 complete. Execution halted. Awaiting user approval before proceeding to Phase 3 (Health Probes & Robust Upstream Lifecycle).**

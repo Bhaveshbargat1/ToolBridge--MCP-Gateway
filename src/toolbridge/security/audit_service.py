@@ -31,8 +31,9 @@ class AuditService:
         """Create and persist an audit record with sanitized parameters."""
         sanitized_json = SecretSanitizer.to_sanitized_json(arguments)
 
-        # Truncate summary if excessively large
-        summary = str(response_summary)[:500]
+        # Truncate and sanitize summary to prevent credential leakage
+        raw_summary = str(response_summary)[:500]
+        summary = str(SecretSanitizer.sanitize(raw_summary))
 
         record = AuditLogRecord(
             timestamp=datetime.now(timezone.utc),

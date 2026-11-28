@@ -446,44 +446,76 @@ http://127.0.0.1:8765</pre>
         <button onclick="toggleKeyModal()" aria-label="Close API Key Management Modal" class="text-slate-400 hover:text-white text-sm">✕</button>
       </div>
       <p class="text-xs text-slate-400">
-        These keys authenticate your requests against ToolBridge RBAC policies. Keys are auto-loaded from <code class="text-sky-300">.env</code>.
+        Enter your ToolBridge API keys to authenticate requests against RBAC policies.
       </p>
+      <div class="p-2.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-400 space-y-1">
+        <p class="font-medium text-amber-400 flex items-center space-x-1">
+          <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+          <span>Security Notice</span>
+        </p>
+        <p>
+          Keys entered here are stored strictly in this browser tab's ephemeral <code class="text-sky-300">sessionStorage</code> and cleared when the tab closes.
+          They are <strong>never</strong> saved to permanent <code class="text-rose-400">localStorage</code> or exposed in server HTML.
+        </p>
+        <p class="text-[10px] text-slate-500">
+          <em>Note:</em> sessionStorage is accessible to JavaScript within this origin and is not an encrypted hardware vault. Never enter production secrets on shared or untrusted machines.
+        </p>
+      </div>
       <div class="space-y-3">
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Admin Key (Full Access):</label>
           <div class="flex space-x-2">
-            <input type="password" id="modalAdminKey" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 font-mono">
-            <button onclick="copyKey('modalAdminKey')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Copy</button>
+            <input type="password" id="modalAdminKey" placeholder="Paste 32+ character admin key..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 font-mono">
+            <button onclick="togglePasswordVisibility('modalAdminKey')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Show/Hide</button>
           </div>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Operator Key (Safe Tools + Writes):</label>
           <div class="flex space-x-2">
-            <input type="password" id="modalOperatorKey" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 font-mono">
-            <button onclick="copyKey('modalOperatorKey')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Copy</button>
+            <input type="password" id="modalOperatorKey" placeholder="Paste 32+ character operator key..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 font-mono">
+            <button onclick="togglePasswordVisibility('modalOperatorKey')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Show/Hide</button>
           </div>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Read-Only Key (Safe Tools Only):</label>
           <div class="flex space-x-2">
-            <input type="password" id="modalReadonlyKey" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 font-mono">
-            <button onclick="copyKey('modalReadonlyKey')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Copy</button>
+            <input type="password" id="modalReadonlyKey" placeholder="Paste 32+ character readonly key..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 font-mono">
+            <button onclick="togglePasswordVisibility('modalReadonlyKey')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Show/Hide</button>
           </div>
         </div>
       </div>
-      <div class="flex justify-end space-x-2 pt-2 border-t border-slate-800">
-        <button onclick="saveKeysFromModal()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded text-xs font-medium">Save & Apply</button>
+      <div class="flex justify-between items-center pt-2 border-t border-slate-800">
+        <button onclick="clearKeysFromModal()" class="px-2.5 py-1 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded text-xs transition-colors">Clear Saved Keys</button>
+        <div class="flex space-x-2">
+          <button onclick="toggleKeyModal()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs">Cancel</button>
+          <button onclick="saveKeysFromModal()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded text-xs font-medium">Save to Session</button>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- Application Logic -->
   <script>
-    const devKeys = window.__TOOLBRIDGE_DEV_KEYS__ || {};
+    // Security Control: Phase 2 Credential Hardening & Secret Protection
+    // 1. Server-side API key injection is permanently removed.
+    // 2. No active secrets are ever injected into HTML, scripts, or client bundles.
+    // 3. Keys entered by the user are saved ONLY in ephemeral sessionStorage (destroyed when tab closes).
+    // 4. API keys are NEVER persisted to localStorage. Stale localStorage keys are aggressively purged.
+    // 5. NOTE: sessionStorage is accessible to client JavaScript and is not an encrypted hardware vault.
+
+    // Aggressively purge any stale keys from localStorage
+    try {
+      localStorage.removeItem("TOOLBRIDGE_ADMIN_KEY");
+      localStorage.removeItem("TOOLBRIDGE_OPERATOR_KEY");
+      localStorage.removeItem("TOOLBRIDGE_READONLY_KEY");
+    } catch (e) {
+      // Storage access blocked or restricted
+    }
+
     const API_KEYS = {
-      admin: localStorage.getItem("TOOLBRIDGE_ADMIN_KEY") || devKeys.admin || "",
-      operator: localStorage.getItem("TOOLBRIDGE_OPERATOR_KEY") || devKeys.operator || "",
-      readonly: localStorage.getItem("TOOLBRIDGE_READONLY_KEY") || devKeys.readonly || ""
+      admin: sessionStorage.getItem("TOOLBRIDGE_ADMIN_KEY") || "",
+      operator: sessionStorage.getItem("TOOLBRIDGE_OPERATOR_KEY") || "",
+      readonly: sessionStorage.getItem("TOOLBRIDGE_READONLY_KEY") || ""
     };
 
     function toggleKeyModal() {
@@ -496,20 +528,32 @@ http://127.0.0.1:8765</pre>
       }
     }
 
-    function copyKey(elementId) {
-      const el = document.getElementById(elementId);
-      navigator.clipboard.writeText(el.value).then(() => {
-        alert("API Key copied to clipboard!");
-      });
+    function togglePasswordVisibility(inputId) {
+      const el = document.getElementById(inputId);
+      el.type = el.type === "password" ? "text" : "password";
     }
 
     function saveKeysFromModal() {
       API_KEYS.admin = document.getElementById("modalAdminKey").value.trim();
       API_KEYS.operator = document.getElementById("modalOperatorKey").value.trim();
       API_KEYS.readonly = document.getElementById("modalReadonlyKey").value.trim();
-      localStorage.setItem("TOOLBRIDGE_ADMIN_KEY", API_KEYS.admin);
-      localStorage.setItem("TOOLBRIDGE_OPERATOR_KEY", API_KEYS.operator);
-      localStorage.setItem("TOOLBRIDGE_READONLY_KEY", API_KEYS.readonly);
+      sessionStorage.setItem("TOOLBRIDGE_ADMIN_KEY", API_KEYS.admin);
+      sessionStorage.setItem("TOOLBRIDGE_OPERATOR_KEY", API_KEYS.operator);
+      sessionStorage.setItem("TOOLBRIDGE_READONLY_KEY", API_KEYS.readonly);
+      toggleKeyModal();
+      loadAuditLogs();
+    }
+
+    function clearKeysFromModal() {
+      API_KEYS.admin = "";
+      API_KEYS.operator = "";
+      API_KEYS.readonly = "";
+      sessionStorage.removeItem("TOOLBRIDGE_ADMIN_KEY");
+      sessionStorage.removeItem("TOOLBRIDGE_OPERATOR_KEY");
+      sessionStorage.removeItem("TOOLBRIDGE_READONLY_KEY");
+      document.getElementById("modalAdminKey").value = "";
+      document.getElementById("modalOperatorKey").value = "";
+      document.getElementById("modalReadonlyKey").value = "";
       toggleKeyModal();
       loadAuditLogs();
     }
