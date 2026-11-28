@@ -5,10 +5,18 @@ from toolbridge.security.ssrf import SSRFProtectionError, validate_endpoint_url
 
 
 def test_valid_public_https_url():
-    # Valid domain that resolves to public IP
-    # We test with common public hosts
+    # Valid domain that resolves to public IP via HTTPS
     validate_endpoint_url("https://api.github.com/mcp", allow_local=False)
-    validate_endpoint_url("http://example.com/mcp", allow_local=False)
+
+
+def test_public_http_rejected():
+    # Public domain over plain HTTP must be rejected
+    with pytest.raises(SSRFProtectionError, match="must use HTTPS"):
+        validate_endpoint_url("http://example.com/mcp", allow_local=False)
+
+    # Even with allow_local=True, public endpoints cannot use plain HTTP
+    with pytest.raises(SSRFProtectionError, match="must use HTTPS"):
+        validate_endpoint_url("http://example.com/mcp", allow_local=True)
 
 
 def test_empty_or_malformed_url():
@@ -80,7 +88,7 @@ def test_ipv6_nat64_handling():
         with pytest.raises(SSRFProtectionError, match="private network|loopback"):
             validate_endpoint_url("http://nat64-private.test/mcp", allow_local=False)
 
-    # NAT64 address with public IPv4 (20.207.73.85 -> 0x14cf4955) should pass
-    with patch("socket.getaddrinfo", return_value=[(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("64:ff9b::14cf:4955", 80))]):
-        validate_endpoint_url("http://nat64-public.test/mcp", allow_local=False)
+    # NAT64 address with public IPv4 (20.207.73.85 -> 0x14cf4955) should pass via HTTPS
+    with patch("socket.getaddrinfo", return_value=[(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("64:ff9b::14cf:4955", 443))]):
+        validate_endpoint_url("https://nat64-public.test/mcp", allow_local=False)
 

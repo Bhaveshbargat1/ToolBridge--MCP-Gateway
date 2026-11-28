@@ -9,7 +9,7 @@ from typing import Any
 
 from mcp.client.session import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
-from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+from mcp.client.streamable_http import streamable_http_client
 from mcp.types import (
     CallToolResult,
     CancelledNotification,
@@ -21,7 +21,8 @@ from mcp.types import (
 from toolbridge.client.discovery import ToolDiscoveryEngine
 from toolbridge.client.registry import ServerRegistry
 from toolbridge.models.server import ServerStatus, TransportType, UpstreamServerConfig
-from toolbridge.security.ssrf import SSRFProtectionError, validate_endpoint_url
+from toolbridge.security.ssrf import SSRFProtectionError, is_local_allowed, validate_endpoint_url
+from toolbridge.security.transport import create_secure_mcp_http_client
 
 logger = logging.getLogger(__name__)
 
@@ -226,7 +227,8 @@ class MCPClientManager:
                 async with stdio_client(stdio_params) as (read_stream, write_stream):
                     await _run_session(read_stream, write_stream)
             elif config.transport == TransportType.STREAMABLE_HTTP and config.url:
-                async with create_mcp_http_client(headers=http_headers or None) as http_client:
+                permit_local = is_local_allowed()
+                async with create_secure_mcp_http_client(headers=http_headers or None, allow_local=permit_local) as http_client:
                     async with streamable_http_client(config.url, http_client=http_client) as (read_stream, write_stream):
                         await _run_session(read_stream, write_stream)
 
