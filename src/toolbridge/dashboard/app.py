@@ -26,10 +26,7 @@ if ROOT_DIR not in sys.path:
 from toolbridge.dashboard.seed_data import seed_audit_logs
 from toolbridge.db.session import get_session, init_db
 from toolbridge.models.audit import AuditLogRecord
-from toolbridge.models.server import ServerStatus, TransportType, UpstreamServerConfig, UserRole
 from toolbridge.security.audit_service import AuditService
-from toolbridge.security.policy import PolicyEngine, SensitivityTier
-from toolbridge.security.sanitizer import SecretSanitizer
 
 # -----------------------------------------------------------------------------
 # Page Configuration
@@ -184,7 +181,13 @@ def invoke_api_tool(api_url: str, api_key: str, tool_name: str, arguments: dict[
         return {
             "status_code": resp.status_code,
             "success": resp.status_code == 200,
-            "data": resp.json() if resp.headers.get("content-type", "").startswith("application/json") else resp.text,
+            "data": resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {"detail": resp.text},
+        }
+    except requests.exceptions.ConnectionError:
+        return {
+            "status_code": 503,
+            "success": False,
+            "data": {"detail": f"Gateway Backend Offline: Unable to connect to '{api_url}'. Start the backend via 'python -m toolbridge.api.app'."},
         }
     except Exception as e:
         return {"status_code": 500, "success": False, "data": {"detail": str(e)}}
@@ -252,164 +255,7 @@ def execute_assistant_action(
         return {"status_code": 500, "success": False, "data": {"detail": str(e)}}
 
 
-async def _record_audit_event(
-    caller_id: str,
-    caller_role: str,
-    tool_name: str,
-    server_id: str,
-    arguments: Any,
-    status: str,
-    duration_ms: float,
-    summary: str,
-) -> None:
-    """Record an audit event directly into SQLite."""
-    await init_db()
-    async with get_session() as session:
-        await AuditService.record_event(
-            session=session,
-            caller_id=caller_id,
-            caller_role=caller_role,
-            tool_name=tool_name,
-            server_id=server_id,
-            arguments=arguments,
-            status=status,
-            duration_ms=duration_ms,
-            response_summary=summary,
-        )
 
-
-def invoke_inprocess_tool(
-    tool_name: str,
-    arguments: dict[str, Any],
-    sim_role_label: str,
-    caller_id: str = "dashboard-user",
-) -> dict[str, Any]:
-    """Execute a tool directly in-process with RBAC policy enforcement and audit recording."""
-    role = (
-        UserRole.ADMIN if "ADMIN" in sim_role_label
-        else UserRole.OPERATOR if "OPERATOR" in sim_role_label
-        else UserRole.READONLY
-    )
-    server_id = tool_name.split("__", 1)[0] if "__" in tool_name else "unknown"
-    orig_name = tool_name.split("__", 1)[1] if "__" in tool_name else tool_name
-
-    # 1. RBAC Authorization Check
-    is_authorized, reason = PolicyEngine.is_authorized(role, tool_name)
-    if not is_authorized:
-        asyncio.run(
-            _record_audit_event(
-                caller_id=caller_id,
-                caller_role=role.value,
-                tool_name=tool_name,
-                server_id=server_id,
-                arguments=arguments,
-                status="UNAUTHORIZED",
-                duration_ms=0.0,
-                summary=reason,
-            )
-        )
-        return {
-            "status_code": 403,
-            "success": False,
-            "data": {"detail": reason},
-        }
-
-    # 2. In-Process Execution
-    start_time = time.perf_counter()
-
-    async def _execute():
-        if server_id == "filesystem":
-            from toolbridge.upstreams.filesystem.server import FilesystemMCPServer
-            server = FilesystemMCPServer()
-            if orig_name == "list_directory":
-                return await server.tool_list_directory(arguments)
-            elif orig_name == "read_file":
-                return await server.tool_read_file(arguments)
-            elif orig_name == "write_file":
-                return await server.tool_write_file(arguments)
-            elif orig_name == "search_files":
-                return await server.tool_search_files(arguments)
-            elif orig_name == "get_file_info":
-                return await server.tool_get_file_info(arguments)
-        elif server_id == "postgres":
-            from toolbridge.upstreams.postgres.server import PostgresMCPServer
-            server = PostgresMCPServer()
-            await server.backend.connect()
-            try:
-                if orig_name == "list_tables":
-                    return await server.tool_list_tables(arguments)
-                elif orig_name == "describe_table":
-                    return await server.tool_describe_table(arguments)
-                elif orig_name == "execute_query":
-                    return await server.tool_execute_query(arguments)
-            finally:
-                await server.backend.disconnect()
-        elif server_id == "github":
-            from toolbridge.upstreams.github.server import GitHubMCPServer
-            server = GitHubMCPServer()
-            if orig_name == "get_repository":
-                return await server.tool_get_repository(arguments)
-            elif orig_name == "list_issues":
-                return await server.tool_list_issues(arguments)
-            elif orig_name == "search_repositories":
-                return await server.tool_search_repositories(arguments)
-        raise ValueError(f"Unknown tool or server '{tool_name}'")
-
-    try:
-        result = asyncio.run(_execute())
-        duration_ms = (time.perf_counter() - start_time) * 1000
-        summary_text = result.content[0].text if result.content else ""
-        status = "ERROR" if result.is_error else "SUCCESS"
-
-        asyncio.run(
-            _record_audit_event(
-                caller_id=caller_id,
-                caller_role=role.value,
-                tool_name=tool_name,
-                server_id=server_id,
-                arguments=arguments,
-                status=status,
-                duration_ms=duration_ms,
-                summary=summary_text,
-            )
-        )
-
-        if result.is_error:
-            return {
-                "status_code": 400,
-                "success": False,
-                "data": {"detail": summary_text},
-            }
-        return {
-            "status_code": 200,
-            "success": True,
-            "data": {
-                "status": "success",
-                "tool_name": tool_name,
-                "duration_ms": round(duration_ms, 2),
-                "result": summary_text,
-            },
-        }
-
-    except Exception as e:
-        duration_ms = (time.perf_counter() - start_time) * 1000
-        asyncio.run(
-            _record_audit_event(
-                caller_id=caller_id,
-                caller_role=role.value,
-                tool_name=tool_name,
-                server_id=server_id,
-                arguments=arguments,
-                status="ERROR",
-                duration_ms=duration_ms,
-                summary=str(e),
-            )
-        )
-        return {
-            "status_code": 500,
-            "success": False,
-            "data": {"detail": str(e)},
-        }
 
 
 def load_sqlite_audit_logs(limit: int = 100) -> list[AuditLogRecord]:
@@ -439,10 +285,10 @@ health_data = check_fastapi_health(api_base_url)
 if health_data:
     st.sidebar.success(f"🟢 API Connected: {health_data.get('gateway', 'ToolBridge')} (v{health_data.get('version', '0.1.0')})")
     uptime = health_data.get("uptime_seconds", 0)
-    st.sidebar.caption(f"Server Uptime: {uptime:.1f}s | SQLite: Connected")
+    st.sidebar.caption(f"Server Uptime: {uptime:.1f}s | Governance: Gateway Enforced")
 else:
-    st.sidebar.info("🟡 In-Process Execution Mode (FastAPI offline, executing locally with SQLite)")
-    st.sidebar.caption("All tools, security policies, and audit logs are fully operational.")
+    st.sidebar.error("🔴 Gateway Backend Offline")
+    st.sidebar.caption(f"Cannot reach `{api_base_url}`. Start with: `python -m toolbridge.api.app`")
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("Demo Controls")
@@ -876,36 +722,63 @@ with tab_tools:
             if tier == "sensitive" and "READONLY" in sim_role:
                 st.warning("⚠️ Policy Warning: Tool is SENSITIVE. Calls from READONLY role will be rejected (HTTP 403) by PolicyEngine.")
 
-            if st.button("🚀 Invoke Tool via Gateway", type="primary"):
-                try:
-                    parsed_args = json.loads(args_text)
-                except json.JSONDecodeError as err:
-                    st.error(f"Invalid JSON in arguments: {err}")
-                    parsed_args = None
+            if not health_data:
+                st.error("🛑 **Gateway Backend Offline**")
+                st.info(
+                    f"**The ToolBridge FastAPI Management Gateway is currently unreachable at `{api_base_url}`.**\n\n"
+                    "All tool executions must pass through the API gateway (`POST /api/v1/tools/invoke`) "
+                    "to enforce authentication, RBAC authorization, tool sensitivity checks, pre-flight JSON schema validation, "
+                    "rate limiting, and immutable audit logging. Direct upstream server execution is disabled.\n\n"
+                    "**To start the gateway backend, run in your terminal:**\n"
+                    "```bash\n"
+                    "python -m toolbridge.api.app\n"
+                    "```\n"
+                    "*(or CLI: `toolbridge-api`)*\n\n"
+                    "Once started, verify the URL in the sidebar or refresh this page."
+                )
 
-                if parsed_args is not None:
-                    with st.spinner(f"Routing '{selected_tool_name}' through gateway..."):
-                        if health_data:
+            invoke_btn = st.button(
+                "🚀 Invoke Tool via Gateway",
+                type="primary",
+                disabled=not bool(health_data),
+                help="FastAPI gateway backend must be online to execute tools." if not health_data else None,
+            )
+
+            if invoke_btn:
+                if not health_data:
+                    st.error("🛑 Cannot invoke tool: Gateway backend is offline. Start the backend via `python -m toolbridge.api.app`.")
+                else:
+                    try:
+                        parsed_args = json.loads(args_text)
+                    except json.JSONDecodeError as err:
+                        st.error(f"Invalid JSON in arguments: {err}")
+                        parsed_args = None
+
+                    if parsed_args is not None:
+                        with st.spinner(f"Routing '{selected_tool_name}' through gateway..."):
                             resp = invoke_api_tool(api_base_url, selected_key, selected_tool_name, parsed_args)
-                        else:
-                            resp = invoke_inprocess_tool(selected_tool_name, parsed_args, sim_role)
 
-                        if resp["success"]:
-                            duration = resp["data"].get("duration_ms", 0)
-                            st.success(f"Tool executed successfully in {duration} ms!")
-                            st.markdown("**Result:**")
-                            st.code(resp["data"].get("result", ""), language="text")
-                        else:
-                            status_code = resp.get("status_code", 500)
-                            detail = resp["data"].get("detail", str(resp["data"]))
-                            if status_code == 403:
-                                st.error(f"🛑 HTTP 403 Forbidden (RBAC Denied): {detail}")
-                            elif status_code == 429:
-                                st.error(f"⏳ HTTP 429 Rate Limited: {detail}")
-                            elif status_code == 400:
-                                st.error(f"❌ HTTP 400 Execution/Guard Failure: {detail}")
+                            if resp["success"]:
+                                duration = resp["data"].get("duration_ms", 0)
+                                st.success(f"Tool executed successfully via Gateway in {duration} ms!")
+                                st.markdown("**Result:**")
+                                st.code(resp["data"].get("result", ""), language="text")
                             else:
-                                st.error(f"Error ({status_code}): {detail}")
+                                status_code = resp.get("status_code", 500)
+                                data_payload = resp.get("data", {})
+                                detail = data_payload.get("detail", str(data_payload)) if isinstance(data_payload, dict) else str(data_payload)
+                                if status_code == 401:
+                                    st.error(f"🔒 HTTP 401 Unauthorized (Authentication Failed): {detail}")
+                                elif status_code == 403:
+                                    st.error(f"🛑 HTTP 403 Forbidden (RBAC Authorization Denied): {detail}")
+                                elif status_code == 429:
+                                    st.error(f"⏳ HTTP 429 Rate Limited: {detail}")
+                                elif status_code == 400:
+                                    st.error(f"❌ HTTP 400 Validation/Execution Failure: {detail}")
+                                elif status_code == 503:
+                                    st.error(f"🔌 HTTP 503 Gateway Offline: {detail}")
+                                else:
+                                    st.error(f"Error ({status_code}): {detail}")
 
 
 # -----------------------------------------------------------------------------
