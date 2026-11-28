@@ -4,6 +4,7 @@ from toolbridge.models.server import (
     ServerStatus,
     UpstreamServerConfig,
     UpstreamServerInfo,
+    UpstreamServerEntity,
     UserRole,
 )
 from toolbridge.models.tool import NamespacedTool
@@ -24,6 +25,7 @@ __all__ = [
     "ServerStatus",
     "UpstreamServerConfig",
     "UpstreamServerInfo",
+    "UpstreamServerEntity",
     "UserRole",
     "NamespacedTool",
     "AuditLogRecord",

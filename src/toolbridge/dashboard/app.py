@@ -89,6 +89,14 @@ st.markdown(
         font-size: 0.85rem;
         font-weight: 600;
     }
+    .status-badge-muted {
+        background-color: #e2e8f0;
+        color: #475569;
+        padding: 0.2rem 0.6rem;
+        border-radius: 12px;
+        font-size: 0.85rem;
+        font-weight: 600;
+    }
     .tier-badge-safe {
         background-color: #e8f5e9;
         color: #2e7d32;
@@ -218,6 +226,59 @@ def invoke_api_tool(api_url: str, api_key: str, tool_name: str, arguments: dict[
         }
     except Exception as e:
         return {"status_code": 500, "success": False, "data": {"detail": str(e)}}
+
+
+def register_api_server(api_url: str, api_key: str, payload: dict[str, Any]) -> tuple[bool, str]:
+    """Register a new upstream MCP server via FastAPI."""
+    try:
+        headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
+        resp = requests.post(f"{api_url}/api/v1/servers", headers=headers, json=payload, timeout=8.0)
+        if resp.status_code == 201:
+            return True, "Server registered successfully."
+        detail = resp.json().get("detail", resp.text) if resp.headers.get("content-type", "").startswith("application/json") else resp.text
+        return False, f"HTTP {resp.status_code}: {detail}"
+    except Exception as e:
+        return False, f"Connection failed: {e}"
+
+
+def update_api_server(api_url: str, api_key: str, server_id: str, payload: dict[str, Any]) -> tuple[bool, str]:
+    """Update an existing upstream server configuration via FastAPI."""
+    try:
+        headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
+        resp = requests.put(f"{api_url}/api/v1/servers/{server_id}", headers=headers, json=payload, timeout=8.0)
+        if resp.status_code == 200:
+            return True, "Server updated successfully."
+        detail = resp.json().get("detail", resp.text) if resp.headers.get("content-type", "").startswith("application/json") else resp.text
+        return False, f"HTTP {resp.status_code}: {detail}"
+    except Exception as e:
+        return False, f"Connection failed: {e}"
+
+
+def toggle_api_server_enabled(api_url: str, api_key: str, server_id: str, enable: bool) -> tuple[bool, str]:
+    """Enable or disable an upstream server via FastAPI."""
+    try:
+        headers = {"X-API-Key": api_key}
+        endpoint = "enable" if enable else "disable"
+        resp = requests.post(f"{api_url}/api/v1/servers/{server_id}/{endpoint}", headers=headers, timeout=8.0)
+        if resp.status_code == 200:
+            return True, f"Server {'enabled' if enable else 'disabled'} successfully."
+        detail = resp.json().get("detail", resp.text) if resp.headers.get("content-type", "").startswith("application/json") else resp.text
+        return False, f"HTTP {resp.status_code}: {detail}"
+    except Exception as e:
+        return False, f"Connection failed: {e}"
+
+
+def delete_api_server(api_url: str, api_key: str, server_id: str) -> tuple[bool, str]:
+    """Permanently delete an upstream server via FastAPI."""
+    try:
+        headers = {"X-API-Key": api_key}
+        resp = requests.delete(f"{api_url}/api/v1/servers/{server_id}", headers=headers, timeout=8.0)
+        if resp.status_code == 200:
+            return True, "Server deleted successfully."
+        detail = resp.json().get("detail", resp.text) if resp.headers.get("content-type", "").startswith("application/json") else resp.text
+        return False, f"HTTP {resp.status_code}: {detail}"
+    except Exception as e:
+        return False, f"Connection failed: {e}"
 
 
 def fetch_assistant_status(api_url: str, api_key: str) -> dict[str, Any] | None:
@@ -516,18 +577,83 @@ with tab_overview:
 # TAB 2: Upstream Servers
 # -----------------------------------------------------------------------------
 with tab_servers:
-    st.subheader("Registered Upstream MCP Servers")
-    st.caption("Inspect and manage active upstream MCP server processes and their transport configurations.")
+    st.subheader("Persistent Upstream MCP Servers")
+    st.caption("Manage persistent upstream MCP server processes, inspect connection health, and configure server lifecycles.")
 
     if not health_data:
         st.warning("⚠️ **Gateway Backend Offline**: Upstream server statuses cannot be dynamically retrieved.")
         st.info(
-            "To view active upstream servers and manage connections, start the gateway backend:\n\n"
+            "To view active upstream servers and manage configurations, start the gateway backend:\n\n"
             "```bash\n"
             "python -m toolbridge.api.app\n"
             "```"
         )
     else:
+        # Form to register a new persistent server
+        with st.expander("➕ Register New Upstream Server", expanded=False):
+            st.markdown("Register a new persistent MCP server. Configuration is securely saved to the database and restored automatically on restart.")
+            with st.form("form_register_server"):
+                f_c1, f_c2 = st.columns(2)
+                with f_c1:
+                    new_id = st.text_input("Server ID", placeholder="e.g. filesystem-v2", help="Alphanumeric identifier with hyphens/underscores. No double underscores.")
+                    new_name = st.text_input("Display Name", placeholder="e.g. Sandboxed Filesystem Server")
+                    new_cmd = st.text_input("Executable Command", value=sys.executable, help="Executable path to spawn the stdio MCP server process.")
+                with f_c2:
+                    new_args_raw = st.text_input("Command Arguments", placeholder="e.g. -m, toolbridge.upstreams.filesystem.server", help="Comma-separated or space-separated arguments.")
+                    new_env_raw = st.text_area("Environment Variables (JSON)", placeholder='{"FILESYSTEM_SANDBOX_ROOT": "./sandbox"}', help="JSON dictionary of environment variables.")
+                    new_enabled = st.checkbox("Enable server immediately", value=True)
+
+                btn_register = st.form_submit_button("Register & Save Server", type="primary")
+
+                if btn_register:
+                    clean_id = new_id.strip()
+                    clean_name = new_name.strip() or clean_id
+                    clean_cmd = new_cmd.strip() or sys.executable
+
+                    # Parse arguments
+                    if "," in new_args_raw:
+                        clean_args = [a.strip() for a in new_args_raw.split(",") if a.strip()]
+                    else:
+                        clean_args = new_args_raw.split() if new_args_raw.strip() else []
+
+                    # Parse environment
+                    clean_env: dict[str, str] = {}
+                    env_valid = True
+                    if new_env_raw.strip():
+                        try:
+                            parsed_env = json.loads(new_env_raw)
+                            if isinstance(parsed_env, dict):
+                                clean_env = {str(k): str(v) for k, v in parsed_env.items()}
+                            else:
+                                st.error("Environment variables must be a JSON dictionary object.")
+                                env_valid = False
+                        except Exception as e:
+                            st.error(f"Invalid environment JSON: {e}")
+                            env_valid = False
+
+                    if env_valid:
+                        if not clean_id:
+                            st.error("Server ID cannot be empty.")
+                        elif "__" in clean_id:
+                            st.error("Server ID cannot contain double underscores ('__').")
+                        else:
+                            payload = {
+                                "id": clean_id,
+                                "name": clean_name,
+                                "transport": "stdio",
+                                "command": clean_cmd,
+                                "args": clean_args,
+                                "env": clean_env,
+                                "enabled": new_enabled,
+                            }
+                            ok, msg = register_api_server(api_base_url, api_key_input, payload)
+                            if ok:
+                                st.success(f"Server '{clean_id}' registered and saved successfully!")
+                                time.sleep(0.5)
+                                st.rerun()
+                            else:
+                                st.error(f"Failed to register server: {msg}")
+
         servers_list = fetch_api_servers(api_base_url, api_key_input)
 
         if not servers_list:
@@ -535,45 +661,127 @@ with tab_servers:
             st.markdown(
                 """
                 **How to configure upstream MCP servers:**
-                - Define servers in your `toolbridge.json` configuration file, or
-                - Pass server configurations via environment variables (`TOOLBRIDGE_SERVERS_CONFIG`), or
-                - Register dynamically using the REST API `POST /api/v1/servers`.
+                - Use the **Register New Upstream Server** form above, or
+                - Register via the authenticated REST API `POST /api/v1/servers`.
                 """
             )
         else:
             st.markdown(f"Found **{len(servers_list)}** configured upstream server(s):")
             for idx, srv in enumerate(servers_list):
-                s_id = srv.get("id") or f"srv_{idx}"
-                s_name = srv.get("name") or s_id
+                cfg = srv.get("config", srv)
+                s_id = cfg.get("id") or srv.get("id") or f"srv_{idx}"
+                s_name = cfg.get("name") or srv.get("name") or s_id
                 s_status = str(srv.get("status", "disconnected")).lower()
-                s_transport = srv.get("transport", "stdio")
+                s_transport = cfg.get("transport", cfg.get("transport_type", "stdio"))
+                s_command = cfg.get("command", "python")
+                s_args = cfg.get("args", [])
+                s_enabled = bool(cfg.get("enabled", True))
                 s_tools = srv.get("tool_count", 0)
+                s_env = cfg.get("env", {})
 
                 with st.container():
-                    c1, c2, c3, c4 = st.columns([3, 2, 2, 2])
+                    c1, c2, c3, c4 = st.columns([3, 2, 2, 3])
                     with c1:
                         st.markdown(f"**{s_name}** (`{s_id}`)")
-                        st.caption(f"Transport: `{s_transport}` | Command: `{srv.get('command', 'python')}`")
+                        st.caption(f"Transport: `{s_transport}` | Command: `{s_command}`")
                     with c2:
                         if s_status == "connected":
                             st.markdown('<span class="status-badge-ok">🟢 CONNECTED</span>', unsafe_allow_html=True)
+                        elif s_status == "failed":
+                            st.markdown('<span class="status-badge-err">⚠️ FAILED</span>', unsafe_allow_html=True)
                         else:
-                            st.markdown('<span class="status-badge-err">🔴 DISCONNECTED</span>', unsafe_allow_html=True)
+                            st.markdown('<span class="status-badge-muted">⚪ DISCONNECTED</span>', unsafe_allow_html=True)
+
+                        if s_enabled:
+                            st.markdown('<span class="status-badge-ok" style="font-size:0.75rem;">ENABLED</span>', unsafe_allow_html=True)
+                        else:
+                            st.markdown('<span class="status-badge-muted" style="font-size:0.75rem;">DISABLED</span>', unsafe_allow_html=True)
                     with c3:
                         st.write(f"Exposed Tools: **{s_tools}**")
                     with c4:
-                        btn_reconnect = st.button("Reconnect", key=f"reconnect_{s_id}_{idx}")
-                        if btn_reconnect:
-                            resp = requests.post(
-                                f"{api_base_url}/api/v1/servers/{s_id}/connect",
-                                headers={"X-API-Key": api_key_input},
-                                timeout=5.0,
-                            )
-                            if resp.status_code == 200:
-                                st.success(f"Connected to {s_id}!")
+                        act_c1, act_c2 = st.columns(2)
+                        with act_c1:
+                            if s_enabled:
+                                if st.button("⏸️ Disable", key=f"btn_dis_{s_id}_{idx}", help="Disable and disconnect this server."):
+                                    ok, msg = toggle_api_server_enabled(api_base_url, api_key_input, s_id, enable=False)
+                                    if ok:
+                                        st.success(msg)
+                                        st.rerun()
+                                    else:
+                                        st.error(msg)
+                            else:
+                                if st.button("▶️ Enable", key=f"btn_en_{s_id}_{idx}", help="Enable and connect this server."):
+                                    ok, msg = toggle_api_server_enabled(api_base_url, api_key_input, s_id, enable=True)
+                                    if ok:
+                                        st.success(msg)
+                                        st.rerun()
+                                    else:
+                                        st.error(msg)
+                        with act_c2:
+                            if s_enabled and st.button("🔄 Reconnect", key=f"reconnect_{s_id}_{idx}"):
+                                resp = requests.post(
+                                    f"{api_base_url}/api/v1/servers/{s_id}/connect",
+                                    headers={"X-API-Key": api_key_input},
+                                    timeout=8.0,
+                                )
+                                if resp.status_code == 200:
+                                    st.success(f"Connected to {s_id}!")
+                                    st.rerun()
+                                else:
+                                    st.error(f"Failed to connect: {resp.text}")
+
+                    # Detailed settings & configuration expander
+                    with st.expander(f"⚙️ Details & Settings for `{s_id}`", expanded=False):
+                        st.write(f"- **Arguments**: `{s_args}`")
+                        st.write(f"- **Timeout**: `{cfg.get('timeout_seconds', 30.0)}s`")
+                        if s_env:
+                            st.markdown("**Environment Variables** *(sensitive values masked)*:")
+                            st.json(s_env)
+
+                        # Edit configuration form
+                        with st.form(f"edit_form_{s_id}"):
+                            st.markdown("##### Update Configuration")
+                            ed_c1, ed_c2 = st.columns(2)
+                            with ed_c1:
+                                ed_name = st.text_input("Name", value=s_name, key=f"ed_name_{s_id}")
+                                ed_cmd = st.text_input("Command", value=s_command, key=f"ed_cmd_{s_id}")
+                            with ed_c2:
+                                ed_args_str = st.text_input("Arguments (comma-separated)", value=", ".join(s_args) if isinstance(s_args, list) else str(s_args), key=f"ed_args_{s_id}")
+                                ed_timeout = st.number_input("Timeout (seconds)", value=float(cfg.get("timeout_seconds", 30.0)), min_value=1.0, max_value=300.0, key=f"ed_to_{s_id}")
+
+                            btn_save_ed = st.form_submit_button("Save Changes")
+                            if btn_save_ed:
+                                if "," in ed_args_str:
+                                    parsed_ed_args = [a.strip() for a in ed_args_str.split(",") if a.strip()]
+                                else:
+                                    parsed_ed_args = ed_args_str.split() if ed_args_str.strip() else []
+
+                                update_payload = {
+                                    "name": ed_name.strip() or s_name,
+                                    "command": ed_cmd.strip() or s_command,
+                                    "args": parsed_ed_args,
+                                    "timeout_seconds": float(ed_timeout),
+                                }
+                                ok, msg = update_api_server(api_base_url, api_key_input, s_id, update_payload)
+                                if ok:
+                                    st.success(f"Configuration for '{s_id}' updated successfully!")
+                                    time.sleep(0.5)
+                                    st.rerun()
+                                else:
+                                    st.error(f"Failed to update server: {msg}")
+
+                        # Permanent deletion with confirmation
+                        st.markdown("##### Danger Zone")
+                        del_confirm = st.checkbox(f"I understand this permanently removes server '{s_id}' and all its registered tools.", key=f"del_chk_{s_id}")
+                        if st.button("🗑️ Delete Server", key=f"del_btn_{s_id}", type="secondary", disabled=not del_confirm):
+                            ok, msg = delete_api_server(api_base_url, api_key_input, s_id)
+                            if ok:
+                                st.success(f"Server '{s_id}' deleted successfully.")
+                                time.sleep(0.5)
                                 st.rerun()
                             else:
-                                st.error(f"Failed to connect: {resp.text}")
+                                st.error(f"Failed to delete server: {msg}")
+
                     st.markdown("---")
 
 # -----------------------------------------------------------------------------

@@ -20,6 +20,8 @@ from mcp.types import (
 
 from toolbridge.client.manager import MCPClientManager
 from toolbridge.client.registry import ServerRegistry
+from toolbridge.db.servers import get_all_server_entities, seed_default_servers_if_empty
+from toolbridge.db.session import get_session, init_db
 from toolbridge.models.server import TransportType, UpstreamServerConfig
 from toolbridge.router.dispatcher import ToolRouter
 from toolbridge.security.guards.filesystem import resolve_sandbox_root
@@ -162,30 +164,45 @@ async def run_gateway_stdio() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
 
     registry = ServerRegistry()
-    fs_sandbox = str(resolve_sandbox_root())
-    await registry.register_server(UpstreamServerConfig(
-        id="filesystem",
-        name="Sandboxed Filesystem Server",
-        transport=TransportType.STDIO,
-        command=sys.executable,
-        args=["-m", "toolbridge.upstreams.filesystem.server"],
-        env={"FILESYSTEM_SANDBOX_ROOT": fs_sandbox},
-    ))
-    await registry.register_server(UpstreamServerConfig(
-        id="postgres",
-        name="PostgreSQL Server",
-        transport=TransportType.STDIO,
-        command=sys.executable,
-        args=["-m", "toolbridge.upstreams.postgres.server"],
-    ))
-    await registry.register_server(UpstreamServerConfig(
-        id="github",
-        name="GitHub Server",
-        transport=TransportType.STDIO,
-        command=sys.executable,
-        args=["-m", "toolbridge.upstreams.github.server"],
-        env={"GITHUB_PERSONAL_ACCESS_TOKEN": os.environ.get("GITHUB_PERSONAL_ACCESS_TOKEN", "")},
-    ))
+    try:
+        await init_db()
+        async with get_session() as session:
+            await seed_default_servers_if_empty(session)
+            entities = await get_all_server_entities(session)
+            for entity in entities:
+                try:
+                    await registry.register_server(entity.to_config())
+                except Exception as ent_err:
+                    logger.warning(f"Failed to load upstream config '{entity.id}': {ent_err}")
+    except Exception as db_err:
+        logger.warning(f"Failed to load servers from database in stdio gateway: {db_err}")
+
+    servers = await registry.get_all_servers()
+    if not servers:
+        fs_sandbox = str(resolve_sandbox_root())
+        await registry.register_server(UpstreamServerConfig(
+            id="filesystem",
+            name="Sandboxed Filesystem Server",
+            transport=TransportType.STDIO,
+            command=sys.executable,
+            args=["-m", "toolbridge.upstreams.filesystem.server"],
+            env={"FILESYSTEM_SANDBOX_ROOT": fs_sandbox},
+        ))
+        await registry.register_server(UpstreamServerConfig(
+            id="postgres",
+            name="PostgreSQL Server",
+            transport=TransportType.STDIO,
+            command=sys.executable,
+            args=["-m", "toolbridge.upstreams.postgres.server"],
+        ))
+        await registry.register_server(UpstreamServerConfig(
+            id="github",
+            name="GitHub Server",
+            transport=TransportType.STDIO,
+            command=sys.executable,
+            args=["-m", "toolbridge.upstreams.github.server"],
+            env={"GITHUB_PERSONAL_ACCESS_TOKEN": os.environ.get("GITHUB_PERSONAL_ACCESS_TOKEN", "")},
+        ))
 
     manager = MCPClientManager(registry=registry)
     # Connect upstreams

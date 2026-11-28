@@ -15,6 +15,7 @@
 
 - [Architectural Overview](#-architectural-overview)
 - [Key Features](#-key-features)
+- [Persistent Server Configuration Guide (PERSISTENT_CONFIGURATION.md)](docs/PERSISTENT_CONFIGURATION.md)
 - [MCP & REST API Developer Guide (MCP_DOCS.md)](MCP_DOCS.md)
 - [Security Guardrails & Defense-in-Depth](#-security-guardrails--defense-in-depth)
 - [Prerequisites & Environment Setup](#-prerequisites--environment-setup)
@@ -91,6 +92,7 @@ flowchart TD
 
 ## 🌟 Key Features
 
+- **Persistent Upstream Server Configuration (Phase 5A)**: SQLModel-backed SQLite database persistence for upstream MCP servers (`upstream_servers` table). Server configurations, enabled states, and custom arguments survive gateway restarts, with automatic background reconnection and Fernet secret encryption at rest.
 - **Dynamic Tool Discovery**: Queries `tools/list` on all connected upstreams at boot time and registers dynamic JSON schemas at runtime.
 - **Collision Prevention via Namespacing**: Re-maps upstream tools to `<server_id>__<tool_name>` (e.g. `filesystem__read_file`, `postgres__execute_query`, `github__list_issues`).
 - **MCP Python SDK v2 Native**: Built strictly on official `mcp==2.3.0` using `mcp.server.lowlevel.Server` and `mcp.client.stdio.stdio_client`.

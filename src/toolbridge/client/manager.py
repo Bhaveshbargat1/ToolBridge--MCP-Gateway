@@ -201,9 +201,19 @@ class MCPClientManager:
     async def connect_all(self) -> dict[str, bool]:
         """Attempt to connect to all enabled upstream servers in parallel."""
         servers = await self.registry.get_all_servers()
-        tasks = [self.connect_server(s.config.id) for s in servers if s.config.enabled]
-        results = await asyncio.gather(*tasks, return_exceptions=False)
-        return {s.config.id: res for s, res in zip(servers, results) if s.config.enabled}
+        enabled_servers = [s for s in servers if s.config.enabled]
+        if not enabled_servers:
+            return {}
+        tasks = [self.connect_server(s.config.id) for s in enabled_servers]
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        outcome: dict[str, bool] = {}
+        for s, res in zip(enabled_servers, results):
+            if isinstance(res, Exception):
+                logger.error(f"Error connecting to server '{s.config.id}': {res}")
+                outcome[s.config.id] = False
+            else:
+                outcome[s.config.id] = bool(res)
+        return outcome
 
     async def disconnect_server(self, server_id: str) -> None:
         """Disconnect an active upstream server and clean up its resources."""

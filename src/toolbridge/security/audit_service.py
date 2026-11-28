@@ -51,6 +51,32 @@ class AuditService:
         logger.info(f"Audit log recorded #{record.id}: [{status}] '{tool_name}' by '{caller_id}' ({duration_ms:.1f}ms)")
         return record
 
+    @classmethod
+    async def log_invocation(
+        cls,
+        session: AsyncSession,
+        tool_name: str,
+        server_id: str,
+        arguments: Any,
+        caller_id: str,
+        caller_role: str,
+        status: str,
+        duration_ms: float = 0.0,
+        response_summary: str = "",
+    ) -> AuditLogRecord:
+        """Convenience method for logging invocations with flexible keyword arguments."""
+        return await cls.record_event(
+            session=session,
+            caller_id=caller_id,
+            caller_role=caller_role,
+            tool_name=tool_name,
+            server_id=server_id,
+            arguments=arguments,
+            status=status,
+            duration_ms=duration_ms,
+            response_summary=response_summary,
+        )
+
     @staticmethod
     async def query_logs(
         session: AsyncSession,

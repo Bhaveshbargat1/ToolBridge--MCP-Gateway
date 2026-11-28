@@ -16,7 +16,8 @@ from toolbridge.api.routes import assistant, audit, health, servers, tools
 from toolbridge.assistant.service import AssistantService
 from toolbridge.client.manager import MCPClientManager
 from toolbridge.client.registry import ServerRegistry
-from toolbridge.db.session import init_db
+from toolbridge.db.servers import get_all_server_entities, save_server_entity, seed_default_servers_if_empty
+from toolbridge.db.session import get_session, init_db
 from toolbridge.models.server import TransportType, UpstreamServerConfig
 from toolbridge.router.dispatcher import ToolRouter
 from toolbridge.security.guards.filesystem import resolve_sandbox_root
@@ -72,10 +73,31 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("Initializing ToolBridge Management Service & Database...")
     await init_db()
 
-    # If registry is empty, configure defaults
+    # Load persistent upstream configurations from database into registry
     registry: ServerRegistry = app.state.registry
     manager: MCPClientManager = app.state.client_manager
 
+    try:
+        async with get_session() as session:
+            # If registry already has pre-configured servers (e.g., custom test fixture injections), persist them
+            pre_existing = await registry.get_all_servers()
+            if pre_existing:
+                for s in pre_existing:
+                    await save_server_entity(session, s.config)
+
+            await seed_default_servers_if_empty(session)
+            entities = await get_all_server_entities(session)
+            for entity in entities:
+                try:
+                    existing = await registry.get_server(entity.id)
+                    if not existing:
+                        await registry.register_server(entity.to_config())
+                except Exception as ent_err:
+                    logger.warning(f"Failed to load upstream config '{entity.id}': {ent_err}")
+    except Exception as db_err:
+        logger.warning(f"Failed to query upstream servers from DB during startup: {db_err}")
+
+    # Fallback if registry is empty
     servers = await registry.get_all_servers()
     if not servers:
         fs_sandbox = str(resolve_sandbox_root())
