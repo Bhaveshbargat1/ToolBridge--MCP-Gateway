@@ -339,7 +339,7 @@ flowchart TD
 | **AI Operational Assistant** | `assistant/service.py` | **WORKING** | Grounded XML prompts, injection containment, and Phase C human approval workflow. |
 | **Multiple Server Connections** | `client/manager.py` | **PARTIALLY WORKING** | Connects multiple servers concurrently over `stdio`, but network transports (`sse`, `http`) are rejected. |
 | **Sliding-Window Rate Limiter** | `security/rate_limiter.py` | **PARTIALLY WORKING** | Functional for a single process; cannot synchronize across multiple worker processes or survive restarts. |
-| **Health & Readiness Check** | `api/routes/health.py` | **PARTIALLY WORKING** | `/health` returns HTTP 200 `"healthy"` unconditionally, even when zero upstream servers are connected. |
+| **Health & Readiness Check** | `api/routes/health.py` | **WORKING** | Separated in Phase 3: `GET /health/live` returns HTTP 200 without external dependencies; `GET /health/ready` evaluates database accessibility and upstream connections (returns HTTP 503 if unready); zero-configuration state distinguished cleanly. |
 | **TermiCode AI Integration** | `termicode.tools.toolbridge` | **PARTIALLY WORKING** | Client contract is implemented and typed, but fails at runtime with HTTP 401 due to unconfigured keys. |
 | **Beginner-Friendly Experience** | `dashboard/app.py`, `static/index.html`| **PARTIALLY WORKING** | Requires manual secret configuration; lacks an automated 1-click quickstart or interactive pairing flow. |
 | **Process State Synchronization** | `server/gateway.py`, `api/app.py` | **BROKEN** | Stdio gateway and FastAPI run separate, desynchronized `ServerRegistry` instances in memory. |
@@ -371,10 +371,9 @@ flowchart TD
    - *Impact:* Modifying servers via the REST API has zero effect on the Stdio gateway serving AI clients like Claude.
    - *Remediation:* Document single-process mode versus distributed mode. In the rebuild plan, unify state by persisting server definitions to SQLite or running the downstream MCP server as an internal task inside FastAPI's lifespan.
 
-5. **Issue P1-5: False-Positive Health Check (`api/routes/health.py:26-35`)**
-   - *Vulnerability:* `/health` returns HTTP 200 `"status": "healthy"` even if 0 upstream servers are connected.
-   - *Impact:* Cloud load balancers (such as Render or AWS ALB) will route traffic to dead instances.
-   - *Remediation:* Split health checks into `/health/live` (process is running) and `/health/ready` (at least one upstream server is connected and database is responsive; returns HTTP 503 if unready).
+5. **Issue P1-5: False-Positive Health Check (`api/routes/health.py:26-35`) - [RESOLVED IN PHASE 3]**
+   - *Previous Vulnerability:* `/health` returned HTTP 200 `"status": "healthy"` even if 0 upstream servers were connected.
+   - *Phase 3 Resolution:* Split health checks into `/health/live` (lightweight process liveness) and `/health/ready` (evaluates real database connectivity and upstream MCP connection states). Returns HTTP 503 if required dependencies are unreachable, while cleanly distinguishing zero-configuration states. Legacy `/health` is preserved for backward compatibility.
 
 ---
 
@@ -426,7 +425,7 @@ To make ToolBridge reliable, production-hardened, and beginner-friendly without 
 flowchart LR
     P0["Phase 0\nAudit & Baseline\n(COMPLETED)"] --> P1["Phase 1\nGovernance & Decoupling\n(COMPLETED)"]
     P1 --> P2["Phase 2\nCredential Hardening\n(COMPLETED)"]
-    P2 --> P3["Phase 3\nHealth & Lifecycle\n(Liveness vs Readiness)"]
+    P2 --> P3["Phase 3\nHealth & Lifecycle\n(COMPLETED)"]
     P3 --> P4["Phase 4\nTermiCode Pairing & UX\n(1-Click Beginner Flow)"]
     P4 --> P5["Phase 5\nNetwork Transports\n(SSE & HTTP Multiplexing)"]
 ```
@@ -459,12 +458,21 @@ flowchart LR
   - `pytest tests/ -q`: **232 passed** (0 regressions).
   - `ruff check src tests`: Clean (0 errors).
 
-#### Phase 3: Health Probes & Robust Upstream Lifecycle (Priority: Medium)
-- **Objective:** Prevent false-positive health checks and fix database singleton bugs.
-- **Actions:**
-  1. Add `/health/live` (process responding) and `/health/ready` (checks upstream connections and database availability; returns 503 if unready).
-  2. Fix `src/toolbridge/db/session.py` to support multiple database URLs or clear disposal via `close_engine()`.
-  3. Make `configure_default_upstreams()` an async coroutine (`async def`) to eliminate unsafe `asyncio.run()` calls from running loops.
+#### Phase 3: Health Probes & Robust Upstream Lifecycle (Priority: Medium) - [COMPLETED]
+- **Objective:** Separate liveness and readiness, prevent false-positive health checks, fix database engine singleton disposal, and harden upstream worker lifecycle.
+- **Implemented Actions:**
+  1. Added `GET /health/live`: Fast, lightweight process probe returning HTTP 200 without touching database or upstream connections.
+  2. Added `GET /health/ready`: Comprehensive readiness probe evaluating real database accessibility via `check_database_health()`, ClientManager initialization, and upstream MCP connection states. Returns HTTP 503 if required dependencies are unready; cleanly distinguishes zero configured servers (`no_servers_configured`).
+  3. Preserved legacy `GET /health` for full backward compatibility.
+  4. Refactored `src/toolbridge/db/session.py`: Safe database engine creation, URL switching with old engine pool disposal, explicit `dispose_engine()` / `close_engine()`, session cleanup in `finally:`, and SQLite WAL pragmas preserved.
+  5. Hardened `MCPClientManager`: Clean worker termination on disconnect, duplicate task prevention on reconnect, and added safe `get_health_summary()` method that never leaks paths or secrets.
+  6. Updated Streamlit Dashboard: Sidebar and Overview dynamically reflect Gateway Online/Offline, Upstream Connected/Disconnected, and Database Available/Unavailable states.
+  7. Added 14 automated tests (6 unit tests in `tests/unit/test_db_lifecycle.py` and 8 integration tests in `tests/integration/test_health_probes.py`).
+- **Verification Results:**
+  - `pytest tests/unit/test_db_lifecycle.py -v`: 6 passed.
+  - `pytest tests/integration/test_health_probes.py -v`: 8 passed.
+  - `pytest tests/ -q`: **246 passed** (0 regressions).
+  - `ruff check src tests`: Clean (0 errors).
 
 #### Phase 4: Beginner-Friendly Interface & 1-Click TermiCode Pairing (Priority: High)
 - **Objective:** Provide a seamless onboarding experience and automated integration with TermiCode AI.
@@ -488,8 +496,9 @@ flowchart LR
 ## Deliverable Summary & Next Steps
 
 - **Phase 0 (Audit & Baseline):** Completed. 209 baseline automated tests passed, git safety branch `backup-phase0-audit` created.
-- **Phase 1 (Governance & Dashboard Decoupling):** Completed. In-process execution bypass removed from Streamlit, pure HTTP routing enforced through `POST /api/v1/tools/invoke`, 7 new integration tests added, full test suite passing (**216 passed in 200.93s**), Ruff static checks clean.
-- **Phase 2 (Credential Hardening & Secret Protection):** Completed. Hardcoded fallback credentials removed from `api/app.py` and `dashboard/app.py`, fail-fast startup credential validation enforced without secret leakage, `window.__TOOLBRIDGE_DEV_KEYS__` DOM injection removed in all environments, ephemeral `sessionStorage` with security documentation implemented, secret redaction expanded, 16 new automated security tests added (**232 total tests passed**), Ruff static checks clean.
+- **Phase 1 (Governance & Dashboard Decoupling):** Completed. In-process execution bypass removed from Streamlit, pure HTTP routing enforced through `POST /api/v1/tools/invoke`, 7 new integration tests added, full test suite passing (**216 passed**), Ruff static checks clean.
+- **Phase 2 (Credential Hardening & Secret Protection):** Completed. Hardcoded fallback credentials removed from `api/app.py` and `dashboard/app.py`, fail-fast startup credential validation enforced without secret leakage, `window.__TOOLBRIDGE_DEV_KEYS__` DOM injection removed in all environments, ephemeral `sessionStorage` with security documentation implemented, secret redaction expanded, 16 new automated security tests added (**232 passed**), Ruff static checks clean.
+- **Phase 3 (Health Probes & Robust Upstream Lifecycle):** Completed. Liveness (`/health/live`) and Readiness (`/health/ready`) separated, database engine lifecycle refactored with URL switching disposal and session cleanup, upstream MCP worker lifecycle hardened without duplicate tasks, dashboard health indicators integrated, 14 new automated tests added (**246 total tests passed**), Ruff static checks clean.
 
 Per the instructions:
-> **Phase 2 complete. Execution halted. Awaiting user approval before proceeding to Phase 3 (Health Probes & Robust Upstream Lifecycle).**
+> **Phase 3 complete. Execution halted. Awaiting user approval before proceeding to Phase 4 (Beginner-Friendly Interface & 1-Click TermiCode Pairing).**

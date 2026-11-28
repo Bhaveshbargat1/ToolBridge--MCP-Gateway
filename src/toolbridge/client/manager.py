@@ -194,10 +194,8 @@ class MCPClientManager:
                 worker.session = None
             current = await self.registry.get_server(server_id)
             if not current or current.status != ServerStatus.FAILED:
-                current = await self.registry.get_server(server_id)
-        if not current or current.status != ServerStatus.FAILED:
-            await self.registry.update_status(server_id, ServerStatus.DISCONNECTED)
-            await self.registry.clear_server_tools(server_id)
+                await self.registry.update_status(server_id, ServerStatus.DISCONNECTED)
+                await self.registry.clear_server_tools(server_id)
             logger.info(f"Cleaned up upstream worker for server '{server_id}'.")
 
     async def connect_all(self) -> dict[str, bool]:
@@ -321,3 +319,59 @@ class MCPClientManager:
                 content=[TextContent(type="text", text=f"Upstream execution error on '{server_id}': {e}")],
                 is_error=True,
             )
+
+    async def get_health_summary(self) -> dict[str, Any]:
+        """Return safe, sanitized health and connection status for all upstream servers.
+
+        Never exposes internal filesystem paths, tokens, or credentials.
+        """
+        servers = await self.registry.get_all_servers()
+        configured_count = len(servers)
+        connected_count = 0
+        connecting_count = 0
+        disconnected_count = 0
+        failed_count = 0
+        server_summaries: dict[str, dict[str, Any]] = {}
+
+        for s in servers:
+            s_id = s.config.id
+            worker = self._workers.get(s_id)
+            is_active = worker is not None and worker.session is not None and not worker.task.done()
+
+            if s.status == ServerStatus.CONNECTED and is_active:
+                connected_count += 1
+            elif s.status == ServerStatus.CONNECTING:
+                connecting_count += 1
+            elif s.status == ServerStatus.FAILED:
+                failed_count += 1
+            else:
+                disconnected_count += 1
+
+            safe_error: str | None = None
+            if s.last_error:
+                raw_err = s.last_error.lower()
+                if "timeout" in raw_err:
+                    safe_error = "Connection timeout"
+                elif "not found" in raw_err or "no such file" in raw_err:
+                    safe_error = "Server executable or module not found"
+                elif "permission" in raw_err or "access denied" in raw_err:
+                    safe_error = "Permission denied"
+                else:
+                    safe_error = "Upstream connection error"
+
+            server_summaries[s_id] = {
+                "name": s.config.name,
+                "status": s.status.value,
+                "enabled": s.config.enabled,
+                "tool_count": s.tool_count,
+                "error": safe_error,
+            }
+
+        return {
+            "total_configured": configured_count,
+            "connected": connected_count,
+            "connecting": connecting_count,
+            "disconnected": disconnected_count,
+            "failed": failed_count,
+            "servers": server_summaries,
+        }

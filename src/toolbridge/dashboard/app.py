@@ -147,6 +147,17 @@ def check_fastapi_health(api_url: str) -> dict[str, Any] | None:
     return None
 
 
+def check_fastapi_readiness(api_url: str) -> dict[str, Any] | None:
+    """Check readiness probe (/health/ready) of the gateway backend."""
+    try:
+        resp = requests.get(f"{api_url}/health/ready", timeout=1.0)
+        if resp.headers.get("content-type", "").startswith("application/json"):
+            return resp.json()
+    except Exception:
+        pass
+    return None
+
+
 def fetch_api_servers(api_url: str, api_key: str) -> list[dict[str, Any]]:
     """Fetch registered upstream servers from FastAPI."""
     try:
@@ -279,15 +290,37 @@ st.sidebar.caption("Enterprise MCP Multi-Server Aggregator")
 api_base_url = st.sidebar.text_input("FastAPI Base URL", value=DEFAULT_API_URL)
 api_key_input = st.sidebar.text_input("Admin API Key / Bearer Token", value=CONFIGURED_ADMIN_KEY, type="password")
 
-# Connection Status Check
+# Connection Status & Lifecycle Probes Check
 health_data = check_fastapi_health(api_base_url)
+readiness_data = check_fastapi_readiness(api_base_url)
+
 if health_data:
-    st.sidebar.success(f"🟢 API Connected: {health_data.get('gateway', 'ToolBridge')} (v{health_data.get('version', '0.1.0')})")
+    st.sidebar.success(f"🟢 **Gateway Online** (v{health_data.get('version', '0.1.0')})")
     uptime = health_data.get("uptime_seconds", 0)
-    st.sidebar.caption(f"Server Uptime: {uptime:.1f}s | Governance: Gateway Enforced")
+    st.sidebar.caption(f"Uptime: {uptime:.1f}s | Architecture: Decoupled Gateway")
+
+    # Upstream and Database Lifecycle Status
+    if readiness_data and "checks" in readiness_data:
+        checks = readiness_data["checks"]
+        upstreams = checks.get("upstreams", {})
+        db = checks.get("database", {})
+
+        if upstreams.get("healthy"):
+            conn = upstreams.get("connected", 0)
+            total = upstreams.get("total_configured", 0)
+            st.sidebar.markdown(f"🟢 **Upstream Connected** (`{conn}/{total}` active)")
+        else:
+            st.sidebar.markdown("🟡 **Upstream Disconnected**")
+
+        if db.get("healthy"):
+            st.sidebar.markdown("🟢 **Database Available**")
+        else:
+            st.sidebar.markdown("🔴 **Database Unavailable**")
 else:
-    st.sidebar.error("🔴 Gateway Backend Offline")
+    st.sidebar.error("🔴 **Gateway Offline**")
     st.sidebar.caption(f"Cannot reach `{api_base_url}`. Start with: `python -m toolbridge.api.app`")
+    st.sidebar.markdown("🔴 **Upstream Disconnected**")
+    st.sidebar.markdown("🔴 **Database Unavailable**")
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("Demo Controls")
