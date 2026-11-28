@@ -80,8 +80,6 @@ def build_pdf(filename: str = "ToolBridge_Technical_Documentation.pdf") -> None:
     LIGHT_BG = colors.HexColor("#F8FAFC")   # Off-white background
     BORDER_COLOR = colors.HexColor("#CBD5E1") # Light gray border
     TEXT_MUTED = colors.HexColor("#475569")  # Slate 600
-    CODE_BG = colors.HexColor("#F1F5F9")    # Slate 100
-    SUCCESS = colors.HexColor("#059669")    # Emerald 600
 
     # Custom Typography Styles
     title_style = ParagraphStyle(
@@ -157,12 +155,6 @@ def build_pdf(filename: str = "ToolBridge_Technical_Documentation.pdf") -> None:
         leading=13,
         textColor=SECONDARY,
         spaceAfter=6,
-    )
-
-    body_bold = ParagraphStyle(
-        "BodyDarkBold",
-        parent=body_style,
-        fontName="Helvetica-Bold",
     )
 
     bullet_style = ParagraphStyle(

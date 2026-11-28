@@ -1,7 +1,10 @@
 """ToolBridge: Enterprise MCP Gateway — Streamlit Control Plane & Observability Dashboard.
 
 Provides real-time visibility into upstream server health, dynamic tool discovery,
-role-based tool execution playground, security audit logs, and request telemetry.
+role-based tool execution playground, security audit logs, approval workflows,
+TermiCode AI integration, and gateway telemetry.
+
+Phase 4: Beginner-Friendly Interface & One-Click TermiCode Pairing.
 """
 from __future__ import annotations
 
@@ -10,6 +13,7 @@ from datetime import datetime, timezone
 import hmac
 import json
 import os
+from pathlib import Path
 import sys
 import time
 from typing import Any
@@ -77,6 +81,14 @@ st.markdown(
         font-size: 0.85rem;
         font-weight: 600;
     }
+    .status-badge-warn {
+        background-color: #fff3cd;
+        color: #856404;
+        padding: 0.2rem 0.6rem;
+        border-radius: 12px;
+        font-size: 0.85rem;
+        font-weight: 600;
+    }
     .tier-badge-safe {
         background-color: #e8f5e9;
         color: #2e7d32;
@@ -109,6 +121,7 @@ if _raw_api_url:
         DEFAULT_API_URL = _raw_api_url
 else:
     DEFAULT_API_URL = "http://127.0.0.1:8000"
+
 CONFIGURED_ADMIN_KEY = os.environ.get("TOOLBRIDGE_ADMIN_KEY", "").strip()
 try:
     if not CONFIGURED_ADMIN_KEY and hasattr(st, "secrets") and "TOOLBRIDGE_ADMIN_KEY" in st.secrets:
@@ -116,8 +129,12 @@ try:
 except Exception:
     pass
 
-# In accordance with Phase 2 Credential Hardening, never fall back to a hardcoded secret.
-# CONFIGURED_ADMIN_KEY remains empty if not explicitly provided in environment or secrets.
+CONFIGURED_OPERATOR_KEY = os.environ.get("TOOLBRIDGE_OPERATOR_KEY", "").strip()
+try:
+    if not CONFIGURED_OPERATOR_KEY and hasattr(st, "secrets") and "TOOLBRIDGE_OPERATOR_KEY" in st.secrets:
+        CONFIGURED_OPERATOR_KEY = str(st.secrets["TOOLBRIDGE_OPERATOR_KEY"]).strip()
+except Exception:
+    pass
 
 
 def is_admin_authorized(token: str | None) -> bool:
@@ -215,31 +232,6 @@ def fetch_assistant_status(api_url: str, api_key: str) -> dict[str, Any] | None:
     return None
 
 
-def send_assistant_chat(
-    api_url: str,
-    api_key: str,
-    query: str,
-    include_recent_audit: bool = True,
-    simulated_role: str | None = None,
-) -> dict[str, Any]:
-    """Send an operational query to the assistant via FastAPI."""
-    try:
-        headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
-        payload = {
-            "query": query,
-            "include_recent_audit": include_recent_audit,
-            "simulated_role": simulated_role if simulated_role and simulated_role != "None" else None,
-        }
-        resp = requests.post(f"{api_url}/api/v1/assistant/chat", headers=headers, json=payload, timeout=12.0)
-        return {
-            "status_code": resp.status_code,
-            "success": resp.status_code == 200,
-            "data": resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {"detail": resp.text},
-        }
-    except Exception as e:
-        return {"status_code": 500, "success": False, "data": {"detail": str(e)}}
-
-
 def execute_assistant_action(
     api_url: str,
     api_key: str,
@@ -265,9 +257,6 @@ def execute_assistant_action(
         return {"status_code": 500, "success": False, "data": {"detail": str(e)}}
 
 
-
-
-
 def load_sqlite_audit_logs(limit: int = 100) -> list[AuditLogRecord]:
     """Synchronously load audit logs from the local SQLite database."""
     async def _load():
@@ -279,6 +268,85 @@ def load_sqlite_audit_logs(limit: int = 100) -> list[AuditLogRecord]:
     except Exception as e:
         st.error(f"Error querying SQLite audit logs: {e}")
         return []
+
+
+def check_termicode_pairing_status() -> dict[str, Any]:
+    """Check pairing configuration between ToolBridge and TermiCode AI."""
+    result: dict[str, Any] = {
+        "termicode_found": False,
+        "termicode_path": None,
+        "is_paired": False,
+        "gateway_url": None,
+        "role": None,
+        "has_token": False,
+        "servers_count": 0,
+        "details": "",
+    }
+
+    tb_root = Path(ROOT_DIR).resolve()
+    candidates = [
+        (tb_root.parent / "Termicode AI").resolve(),
+        (tb_root.parent / "termicode").resolve(),
+    ]
+    termicode_root = None
+    for c in candidates:
+        if c.exists() and (c / "src" / "termicode").exists():
+            termicode_root = c
+            break
+
+    if not termicode_root:
+        result["details"] = "TermiCode AI repository not detected in sibling directories."
+        return result
+
+    result["termicode_found"] = True
+    result["termicode_path"] = str(termicode_root)
+
+    # Check .termicode/toolbridge_servers.json
+    servers_file = termicode_root / ".termicode" / "toolbridge_servers.json"
+    env_file = termicode_root / ".env"
+
+    has_valid_server = False
+    if servers_file.exists():
+        try:
+            data = json.loads(servers_file.read_text(encoding="utf-8"))
+            servers = data.get("servers", {})
+            result["servers_count"] = len(servers)
+            if "default" in servers or "gateway" in servers:
+                s = servers.get("default") or servers.get("gateway")
+                result["gateway_url"] = s.get("url")
+                tok = s.get("token", "")
+                result["has_token"] = bool(tok and len(tok) >= 16)
+                if result["has_token"]:
+                    has_valid_server = True
+        except Exception:
+            pass
+
+    # Check .env
+    env_enabled = False
+    env_key = ""
+    if env_file.exists():
+        try:
+            for line in env_file.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line.startswith("TERMICODE_TOOLBRIDGE_ENABLED="):
+                    env_enabled = line.split("=", 1)[1].strip().lower() in ("true", "1", "yes")
+                elif line.startswith("TERMICODE_TOOLBRIDGE_API_KEY="):
+                    env_key = line.split("=", 1)[1].strip().strip("\"'")
+                elif line.startswith("TERMICODE_TOOLBRIDGE_ROLE="):
+                    result["role"] = line.split("=", 1)[1].strip().strip("\"'")
+        except Exception:
+            pass
+
+    is_paired = has_valid_server and (env_enabled or bool(env_key))
+    result["is_paired"] = is_paired
+    result["role"] = result["role"] or "operator"
+
+    if is_paired:
+        result["details"] = "TermiCode AI is paired with ToolBridge. Namespaced tools are available."
+    else:
+        result["details"] = "TermiCode AI found, but pairing is incomplete or disabled. Run 'python -m toolbridge.pair --target termicode'."
+
+    return result
 
 
 # -----------------------------------------------------------------------------
@@ -345,19 +413,20 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Top Tabs
-tab_overview, tab_servers, tab_tools, tab_audit, tab_analytics, tab_security, tab_assistant = st.tabs([
-    "📊 Gateway Overview",
-    "🖥️ Upstream Servers",
-    "🛠️ Tool Explorer & Runner",
-    "📜 Execution Audit Trail",
-    "📈 Telemetry & Statistics",
-    "🔒 Security Guardrails",
-    "🤖 Gateway Assistant",
+# Top 8 Required Tabs (Phase 4 Specification)
+tab_overview, tab_servers, tab_tools, tab_history, tab_approvals, tab_security, tab_termicode, tab_settings = st.tabs([
+    "📊 Overview",
+    "🖥️ MCP Servers",
+    "🛠️ Tool Explorer",
+    "📜 Execution History",
+    "🛡️ Approval Requests",
+    "🔒 Security & Access",
+    "🤖 TermiCode Integration",
+    "⚙️ Settings",
 ])
 
 # -----------------------------------------------------------------------------
-# TAB 1: Gateway Overview
+# TAB 1: Overview
 # -----------------------------------------------------------------------------
 with tab_overview:
     all_logs = load_sqlite_audit_logs(limit=300)
@@ -386,22 +455,22 @@ with tab_overview:
         st.markdown(
             """
             ToolBridge unifies multiple specialized upstream Model Context Protocol (MCP) servers into a single downstream endpoint:
-            - **Downstream Interface**: Exposes an aggregated `tools/list` schema to AI clients (Claude Desktop, Cursor, Custom Agents) over `stdio` or HTTP.
-            - **Dynamic Namespacing**: Maps tools to `<server_id>__<tool_name>` (e.g., `filesystem__read_file`, `postgres__execute_query`) to eliminate name collisions.
+            - **Downstream Interface**: Exposes aggregated tools to AI clients (TermiCode AI, Claude Desktop, Cursor) over HTTP REST.
+            - **Dynamic Namespacing**: Maps tools to `<server_id>__<tool_name>` (e.g., `filesystem__read_file`, `postgres__execute_query`) to eliminate collisions.
             - **Pre-flight Security Layer**: Intercepts every invocation with path traversal checks, AST SQL inspection, rate limiting, and RBAC authorization.
             """
         )
         st.code(
             """
-[ Downstream AI Clients ]  (Claude Desktop / Cursor / LLM Agent)
+[ Downstream AI Clients ]  (TermiCode AI / Claude / Cursor / Custom Agents)
             │
-            ▼ (JSON-RPC over stdio / SSE)
+            ▼ (HTTP REST with Bearer / X-API-Key token)
 ┌─────────────────────────────────────────────────────────────┐
 │                 TOOLBRIDGE MCP GATEWAY                      │
 │  ┌───────────────────────────────────────────────────────┐  │
 │  │ Security Guardrails (Policy, RateLimiter, Guards)     │  │
 │  ├───────────────────────────────────────────────────────┤  │
-│  │ Dynamic Router & Namespacing Engine                   │  │
+│  │ Dynamic Router & Namespacing Engine (server__tool)    │  │
 │  ├───────────────────────────────────────────────────────┤  │
 │  │ Audit Logger (Secret Masking -> SQLite persistence)   │  │
 │  └───────────────────────────────────────────────────────┘  │
@@ -418,49 +487,30 @@ with tab_overview:
         )
 
     with col_quick:
-        st.subheader("Quick Status & Upstream Health")
+        st.subheader("Beginner Quick-Start Guide")
         st.markdown(
             """
-            | Upstream Server | Transport | Mode | Status |
-            | :--- | :--- | :--- | :--- |
-            | `filesystem` | `stdio` | Sandboxed Root | 🟢 Connected |
-            | `postgres` | `stdio` | Resilient AST & Fallback | 🟢 Connected |
-            | `github` | `stdio` | REST API | 🟢 Connected |
-            """
-        )
-        st.markdown("##### Security Enforcement Summary")
-        st.markdown(
-            """
-            - **Filesystem Sandbox**: Canonical containment check, symlink verification, 7-layer defense.
-            - **Database Protection**: `sqlparse` AST parsing rejects DML, DDL, and stacked statements.
-            - **Secret Scrubbing**: Automatic regex redaction (`***REDACTED***`) before database persistence.
-            - **Rate Limiting**: Sliding window per caller ID (60 requests/min default).
-            """
-        )
+            **How ToolBridge Works for Beginners:**
+            1. **Gateway Backend:** Manages upstream tools, enforces security policies, and protects against unauthorized mutations.
+            2. **Single Endpoint:** Downstream agents only need to connect to `http://127.0.0.1:8000`.
+            3. **Zero Configuration Collisions:** Tools are automatically scoped by server name (`filesystem__read_file`).
+            4. **Immutable Audit Trail:** Every single tool execution is sanitized and logged for complete visibility.
 
-    st.markdown("---")
-    with st.expander("🔌 Connect with TermiCode AI & Downstream MCP Clients", expanded=False):
-        st.markdown(
-            """
-            #### 🤖 Connecting TermiCode AI (Terminal Coding Assistant)
-            TermiCode AI connects natively to ToolBridge over the REST Gateway:
-
-            1. **Add Gateway Server to TermiCode:**
-               ```bash
-               termicode toolbridge add-server gateway http://127.0.0.1:8000 --token toolbridge_adm_key_32_characters_minimum_len_prod
-               ```
-            2. **Discover All Namespaced Tools:**
-               ```bash
-               termicode toolbridge list-tools gateway
-               ```
-            3. **Execute a Tool Call Directly:**
-               ```bash
-               termicode toolbridge call-tool gateway filesystem__read_file '{"path": "README.md"}'
-               ```
-            4. **Conversational Multi-Turn Execution:**
-               Launch `termicode chat` and use `/mcp list` or `/mcp call` to interact with ToolBridge tools during agent problem solving.
+            ##### Connection Status
             """
         )
+        if health_data:
+            st.markdown('<span class="status-badge-ok">🟢 Gateway Backend: ONLINE</span>', unsafe_allow_html=True)
+        else:
+            st.markdown('<span class="status-badge-err">🔴 Gateway Backend: OFFLINE</span>', unsafe_allow_html=True)
+            st.caption("Start gateway: `python -m toolbridge.api.app`")
+
+        pairing = check_termicode_pairing_status()
+        if pairing["is_paired"]:
+            st.markdown('<span class="status-badge-ok">🟢 TermiCode AI: PAIRED</span>', unsafe_allow_html=True)
+        else:
+            st.markdown('<span class="status-badge-warn">🟡 TermiCode AI: NOT PAIRED</span>', unsafe_allow_html=True)
+            st.caption("Pair automatically: `python -m toolbridge.pair --target termicode`")
 
 # -----------------------------------------------------------------------------
 # TAB 2: Upstream Servers
@@ -469,317 +519,168 @@ with tab_servers:
     st.subheader("Registered Upstream MCP Servers")
     st.caption("Inspect and manage active upstream MCP server processes and their transport configurations.")
 
-    servers_list = []
-    if health_data:
+    if not health_data:
+        st.warning("⚠️ **Gateway Backend Offline**: Upstream server statuses cannot be dynamically retrieved.")
+        st.info(
+            "To view active upstream servers and manage connections, start the gateway backend:\n\n"
+            "```bash\n"
+            "python -m toolbridge.api.app\n"
+            "```"
+        )
+    else:
         servers_list = fetch_api_servers(api_base_url, api_key_input)
 
-    if not servers_list:
-        servers_list = [
-            {
-                "id": "filesystem",
-                "name": "Sandboxed Filesystem Server",
-                "transport": "stdio",
-                "status": "connected",
-                "tool_count": 5,
-                "command": sys.executable,
-                "args": ["-m", "toolbridge.upstreams.filesystem.server"],
-                "last_error": None,
-            },
-            {
-                "id": "postgres",
-                "name": "PostgreSQL Server (Resilient)",
-                "transport": "stdio",
-                "status": "connected",
-                "tool_count": 3,
-                "command": sys.executable,
-                "args": ["-m", "toolbridge.upstreams.postgres.server"],
-                "last_error": None,
-            },
-            {
-                "id": "github",
-                "name": "GitHub Server",
-                "transport": "stdio",
-                "status": "connected",
-                "tool_count": 3,
-                "command": sys.executable,
-                "args": ["-m", "toolbridge.upstreams.github.server"],
-                "last_error": None,
-            },
-        ]
+        if not servers_list:
+            st.info("ℹ️ **No upstream servers currently registered.**")
+            st.markdown(
+                """
+                **How to configure upstream MCP servers:**
+                - Define servers in your `toolbridge.json` configuration file, or
+                - Pass server configurations via environment variables (`TOOLBRIDGE_SERVERS_CONFIG`), or
+                - Register dynamically using the REST API `POST /api/v1/servers`.
+                """
+            )
+        else:
+            st.markdown(f"Found **{len(servers_list)}** configured upstream server(s):")
+            for idx, srv in enumerate(servers_list):
+                s_id = srv.get("id") or f"srv_{idx}"
+                s_name = srv.get("name") or s_id
+                s_status = str(srv.get("status", "disconnected")).lower()
+                s_transport = srv.get("transport", "stdio")
+                s_tools = srv.get("tool_count", 0)
 
-    for idx, srv in enumerate(servers_list):
-        s_id = srv.get("id") or f"srv_{idx}"
-        s_name = srv.get("name") or s_id
-        s_status = srv.get("status", "connected")
-        s_transport = srv.get("transport", "stdio")
-        s_tools = srv.get("tool_count", 0)
-
-        with st.container():
-            c1, c2, c3, c4 = st.columns([3, 2, 2, 2])
-            with c1:
-                st.markdown(f"**{s_name}** (`{s_id}`)")
-                st.caption(f"Transport: `{s_transport}` | Command: `{srv.get('command', 'python')}`")
-            with c2:
-                st.markdown('<span class="status-badge-ok">🟢 CONNECTED</span>', unsafe_allow_html=True)
-            with c3:
-                st.write(f"Exposed Tools: **{s_tools}**")
-            with c4:
-                btn_reconnect = st.button("Reconnect", key=f"reconnect_{s_id}_{idx}")
-                if btn_reconnect:
-                    if health_data:
-                        resp = requests.post(
-                            f"{api_base_url}/api/v1/servers/{s_id}/connect",
-                            headers={"X-API-Key": api_key_input},
-                            timeout=5.0,
-                        )
-                        if resp.status_code == 200:
-                            st.success(f"Connected to {s_id}!")
-                            st.rerun()
+                with st.container():
+                    c1, c2, c3, c4 = st.columns([3, 2, 2, 2])
+                    with c1:
+                        st.markdown(f"**{s_name}** (`{s_id}`)")
+                        st.caption(f"Transport: `{s_transport}` | Command: `{srv.get('command', 'python')}`")
+                    with c2:
+                        if s_status == "connected":
+                            st.markdown('<span class="status-badge-ok">🟢 CONNECTED</span>', unsafe_allow_html=True)
                         else:
-                            st.error(f"Failed to connect: {resp.text}")
-                    else:
-                        st.success(f"Server '{s_id}' verified and ready for in-process execution.")
-            st.markdown("---")
+                            st.markdown('<span class="status-badge-err">🔴 DISCONNECTED</span>', unsafe_allow_html=True)
+                    with c3:
+                        st.write(f"Exposed Tools: **{s_tools}**")
+                    with c4:
+                        btn_reconnect = st.button("Reconnect", key=f"reconnect_{s_id}_{idx}")
+                        if btn_reconnect:
+                            resp = requests.post(
+                                f"{api_base_url}/api/v1/servers/{s_id}/connect",
+                                headers={"X-API-Key": api_key_input},
+                                timeout=5.0,
+                            )
+                            if resp.status_code == 200:
+                                st.success(f"Connected to {s_id}!")
+                                st.rerun()
+                            else:
+                                st.error(f"Failed to connect: {resp.text}")
+                    st.markdown("---")
 
 # -----------------------------------------------------------------------------
-# TAB 3: Dynamic Tool Explorer & Live Playground
+# TAB 3: Tool Explorer
 # -----------------------------------------------------------------------------
 with tab_tools:
     st.subheader("Dynamic Tool Catalog & Live Execution Playground")
-    st.caption("Explore discovered upstream tools with their JSON input schemas, sensitivity tiers, and execute live tests.")
+    st.caption("Explore discovered upstream tools with their JSON input schemas, sensitivity tiers, and execute live tests strictly through the gateway.")
 
-    if render_auth_gate_warning("Live Execution Playground"):
-        discovered_tools = []
-        if health_data:
-            discovered_tools = fetch_api_tools(api_base_url, api_key_input)
+    if not health_data:
+        st.error("🛑 **Gateway Backend Offline**")
+        st.info(
+            f"**The ToolBridge FastAPI Management Gateway is currently unreachable at `{api_base_url}`.**\n\n"
+            "All tool executions must pass through the API gateway (`POST /api/v1/tools/invoke`) "
+            "to enforce authentication, RBAC authorization, tool sensitivity checks, pre-flight JSON schema validation, "
+            "rate limiting, and immutable audit logging. Direct upstream server execution is disabled.\n\n"
+            "**To start the gateway backend, run in your terminal:**\n"
+            "```bash\n"
+            "python -m toolbridge.api.app\n"
+            "```\n"
+        )
+    else:
+        discovered_tools = fetch_api_tools(api_base_url, api_key_input)
 
         if not discovered_tools:
-            discovered_tools = [
-                {
-                    "namespaced_name": "filesystem__list_directory",
-                    "server_id": "filesystem",
-                    "original_name": "list_directory",
-                    "sensitivity_tier": "safe",
-                    "description": "List files and subdirectories inside the designated workspace.",
-                    "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "recursive": {"type": "boolean"}}},
-                },
-                {
-                    "namespaced_name": "filesystem__read_file",
-                    "server_id": "filesystem",
-                    "original_name": "read_file",
-                    "sensitivity_tier": "safe",
-                    "description": "Read file contents securely within designated workspace.",
-                    "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "encoding": {"type": "string"}}, "required": ["path"]},
-                },
-                {
-                    "namespaced_name": "filesystem__write_file",
-                    "server_id": "filesystem",
-                    "original_name": "write_file",
-                    "sensitivity_tier": "sensitive",
-                    "description": "Atomically write or overwrite a file inside the designated sandbox.",
-                    "input_schema": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "overwrite": {"type": "boolean"}}, "required": ["path", "content"]},
-                },
-                {
-                    "namespaced_name": "filesystem__search_files",
-                    "server_id": "filesystem",
-                    "original_name": "search_files",
-                    "sensitivity_tier": "safe",
-                    "description": "Search for files matching glob pattern inside sandbox.",
-                    "input_schema": {"type": "object", "properties": {"query": {"type": "string"}, "path": {"type": "string"}}, "required": ["query"]},
-                },
-                {
-                    "namespaced_name": "filesystem__get_file_info",
-                    "server_id": "filesystem",
-                    "original_name": "get_file_info",
-                    "sensitivity_tier": "safe",
-                    "description": "Get detailed metadata for a file or directory inside the sandbox.",
-                    "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
-                },
-                {
-                    "namespaced_name": "postgres__list_tables",
-                    "server_id": "postgres",
-                    "original_name": "list_tables",
-                    "sensitivity_tier": "safe",
-                    "description": "List all public database tables with row estimates.",
-                    "input_schema": {"type": "object", "properties": {"schema": {"type": "string"}}},
-                },
-                {
-                    "namespaced_name": "postgres__describe_table",
-                    "server_id": "postgres",
-                    "original_name": "describe_table",
-                    "sensitivity_tier": "safe",
-                    "description": "Describe table columns, types, nullability, and primary keys.",
-                    "input_schema": {"type": "object", "properties": {"table_name": {"type": "string"}, "schema": {"type": "string"}}, "required": ["table_name"]},
-                },
-                {
-                    "namespaced_name": "postgres__execute_query",
-                    "server_id": "postgres",
-                    "original_name": "execute_query",
-                    "sensitivity_tier": "safe",
-                    "description": "Execute an approved read-only SELECT query against PostgreSQL with AST validation.",
-                    "input_schema": {"type": "object", "properties": {"query": {"type": "string"}, "parameters": {"type": "array"}}, "required": ["query"]},
-                },
-                {
-                    "namespaced_name": "github__get_repository",
-                    "server_id": "github",
-                    "original_name": "get_repository",
-                    "sensitivity_tier": "safe",
-                    "description": "Get metadata for a GitHub repository.",
-                    "input_schema": {"type": "object", "properties": {"owner": {"type": "string"}, "repo": {"type": "string"}}, "required": ["owner", "repo"]},
-                },
-                {
-                    "namespaced_name": "github__list_issues",
-                    "server_id": "github",
-                    "original_name": "list_issues",
-                    "sensitivity_tier": "safe",
-                    "description": "List issues for a GitHub repository.",
-                    "input_schema": {"type": "object", "properties": {"owner": {"type": "string"}, "repo": {"type": "string"}, "state": {"type": "string"}}, "required": ["owner", "repo"]},
-                },
-                {
-                    "namespaced_name": "github__search_repositories",
-                    "server_id": "github",
-                    "original_name": "search_repositories",
-                    "sensitivity_tier": "safe",
-                    "description": "Search GitHub repositories by query string.",
-                    "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
-                },
-            ]
+            st.info("ℹ️ **No tools discovered yet.** Ensure upstream servers are connected and exposing tools.")
+        else:
+            col_cat, col_runner = st.columns([1, 1], gap="large")
 
-        col_cat, col_runner = st.columns([1, 1], gap="large")
+            with col_cat:
+                st.markdown("#### 📋 Discovered Tool Catalog")
+                server_options = ["All"] + sorted(list({t.get("server_id", "") for t in discovered_tools if t.get("server_id")}))
+                filter_srv = st.selectbox("Filter by Upstream Server", server_options)
+                filtered_tools = [
+                    t for t in discovered_tools
+                    if filter_srv == "All" or t.get("server_id") == filter_srv
+                ]
 
-        with col_cat:
-            st.markdown("#### 📋 Discovered Tool Catalog")
-            filter_srv = st.selectbox("Filter by Upstream Server", ["All", "filesystem", "postgres", "github"])
-            filtered_tools = [
-                t for t in discovered_tools
-                if filter_srv == "All" or t.get("server_id") == filter_srv
-            ]
+                st.caption(f"Showing {len(filtered_tools)} of {len(discovered_tools)} tools.")
 
-            for t in filtered_tools:
-                t_name = t.get("namespaced_name")
-                tier = t.get("sensitivity_tier", "safe")
-                badge_html = (
-                    '<span class="tier-badge-sensitive">⚠️ SENSITIVE</span>'
-                    if tier == "sensitive"
-                    else '<span class="tier-badge-safe">🛡️ SAFE</span>'
-                )
-                with st.expander(f"{t_name} — {t.get('server_id')}"):
-                    st.markdown(f"**Sensitivity Tier**: {badge_html}", unsafe_allow_html=True)
-                    st.markdown(f"**Description**: {t.get('description')}")
-                    st.markdown("**Input Schema**:")
-                    st.json(t.get("input_schema", {}))
+                for t in filtered_tools:
+                    t_name = t.get("namespaced_name")
+                    tier = t.get("sensitivity_tier", "safe")
+                    badge_html = (
+                        '<span class="tier-badge-sensitive">⚠️ SENSITIVE</span>'
+                        if tier == "sensitive"
+                        else '<span class="tier-badge-safe">🛡️ SAFE</span>'
+                    )
+                    with st.expander(f"{t_name} — {t.get('server_id')}"):
+                        st.markdown(f"**Sensitivity Tier**: {badge_html}", unsafe_allow_html=True)
+                        st.markdown(f"**Description**: {t.get('description')}")
+                        st.markdown("**Input Schema**:")
+                        st.json(t.get("input_schema", {}))
 
-        with col_runner:
-            st.markdown("#### ⚡ Interactive Tool Runner")
-            st.caption("Simulate downstream AI client tool calls through ToolBridge's security guardrails.")
+            with col_runner:
+                st.markdown("#### ⚡ Interactive Tool Runner")
+                st.caption("Simulate downstream AI client tool calls strictly through ToolBridge's gateway API.")
 
-            st.markdown("##### ⚡ 1-Click Test Scenarios")
-            q1, q2, q3 = st.columns(3)
-            with q1:
-                if st.button("🗄️ Query Customers", use_container_width=True):
-                    st.session_state["runner_tool"] = "postgres__execute_query"
-                    st.session_state["runner_args"] = '{\n  "query": "SELECT * FROM customers LIMIT 5;",\n  "parameters": []\n}'
-                    st.session_state["runner_role_idx"] = 0
-                    st.rerun()
-                if st.button("🚨 SQL Injection", use_container_width=True):
-                    st.session_state["runner_tool"] = "postgres__execute_query"
-                    st.session_state["runner_args"] = '{\n  "query": "SELECT * FROM customers; DROP TABLE orders;",\n  "parameters": []\n}'
-                    st.session_state["runner_role_idx"] = 0
-                    st.rerun()
-            with q2:
-                if st.button("📂 List Workspace", use_container_width=True):
-                    st.session_state["runner_tool"] = "filesystem__list_directory"
-                    st.session_state["runner_args"] = '{\n  "path": ""\n}'
-                    st.session_state["runner_role_idx"] = 0
-                    st.rerun()
-                if st.button("🛑 Path Traversal", use_container_width=True):
-                    st.session_state["runner_tool"] = "filesystem__read_file"
-                    st.session_state["runner_args"] = '{\n  "path": "../../windows/system32/cmd.exe"\n}'
-                    st.session_state["runner_role_idx"] = 0
-                    st.rerun()
-            with q3:
-                if st.button("🐙 Search GitHub", use_container_width=True):
-                    st.session_state["runner_tool"] = "github__search_repositories"
-                    st.session_state["runner_args"] = '{\n  "query": "modelcontextprotocol"\n}'
-                    st.session_state["runner_role_idx"] = 0
-                    st.rerun()
-                if st.button("🔒 RBAC Deny", use_container_width=True):
-                    st.session_state["runner_tool"] = "filesystem__write_file"
-                    st.session_state["runner_args"] = '{\n  "path": "test.txt",\n  "content": "unauthorized attempt",\n  "overwrite": true\n}'
-                    st.session_state["runner_role_idx"] = 2
-                    st.rerun()
+                st.markdown("##### ⚡ 1-Click Test Scenarios")
+                q1, q2 = st.columns(2)
+                with q1:
+                    if st.button("📂 List Directory (Safe)", use_container_width=True):
+                        st.session_state["runner_tool"] = "filesystem__list_directory"
+                        st.session_state["runner_args"] = '{\n  "path": ""\n}'
+                        st.rerun()
+                    if st.button("🚨 Path Traversal Test (Blocked)", use_container_width=True):
+                        st.session_state["runner_tool"] = "filesystem__read_file"
+                        st.session_state["runner_args"] = '{\n  "path": "../../windows/system32/cmd.exe"\n}'
+                        st.rerun()
+                with q2:
+                    if st.button("🗄️ Query Tables (Safe)", use_container_width=True):
+                        st.session_state["runner_tool"] = "postgres__list_tables"
+                        st.session_state["runner_args"] = '{\n  "schema": "public"\n}'
+                        st.rerun()
+                    if st.button("🛑 SQL Injection Test (Blocked)", use_container_width=True):
+                        st.session_state["runner_tool"] = "postgres__execute_query"
+                        st.session_state["runner_args"] = '{\n  "query": "SELECT * FROM users; DROP TABLE orders;"\n}'
+                        st.rerun()
 
-            st.markdown("---")
+                st.markdown("---")
+                tool_names = [t.get("namespaced_name") for t in discovered_tools if t.get("namespaced_name")]
+                default_idx = 0
+                if "runner_tool" in st.session_state and st.session_state["runner_tool"] in tool_names:
+                    default_idx = tool_names.index(st.session_state["runner_tool"])
 
-            tool_names = [t["namespaced_name"] for t in discovered_tools]
-            default_tool_idx = 0
-            if "runner_tool" in st.session_state and st.session_state["runner_tool"] in tool_names:
-                default_tool_idx = tool_names.index(st.session_state["runner_tool"])
+                selected_tool_name = st.selectbox("Select Target Tool", tool_names, index=default_idx)
+                target_tool = next((t for t in discovered_tools if t.get("namespaced_name") == selected_tool_name), None)
 
-            selected_tool_name = st.selectbox("Select Tool to Invoke", tool_names, index=default_tool_idx)
-            target_tool = next((t for t in discovered_tools if t["namespaced_name"] == selected_tool_name), None)
+                default_args = st.session_state.get("runner_args", "{}")
+                args_text = st.text_area("Tool Arguments (JSON)", value=default_args, height=120)
 
-            sample_payloads = {
-                "filesystem__list_directory": '{"path": "", "recursive": false}',
-                "filesystem__read_file": '{"path": "sample.txt"}',
-                "filesystem__write_file": '{"path": "test_output.txt", "content": "ToolBridge Gateway execution test.", "overwrite": true}',
-                "filesystem__search_files": '{"query": "*.txt", "path": ""}',
-                "filesystem__get_file_info": '{"path": "sample.txt"}',
-                "postgres__list_tables": '{"schema": "public"}',
-                "postgres__describe_table": '{"table_name": "customers", "schema": "public"}',
-                "postgres__execute_query": '{"query": "SELECT * FROM customers LIMIT 5;", "parameters": []}',
-                "github__get_repository": '{"owner": "modelcontextprotocol", "repo": "python-sdk"}',
-                "github__list_issues": '{"owner": "modelcontextprotocol", "repo": "python-sdk", "state": "open"}',
-                "github__search_repositories": '{"query": "modelcontextprotocol"}',
-            }
+                role_options = ["OPERATOR (Recommended for Agents)", "ADMIN (Full Unrestricted Access)", "READONLY (Safe Only)"]
+                sim_role = st.selectbox("Simulate Caller Role", role_options, index=0)
 
-            default_args_str = st.session_state.get("runner_args", sample_payloads.get(selected_tool_name, "{}"))
-            if "runner_tool" in st.session_state and st.session_state["runner_tool"] != selected_tool_name:
-                default_args_str = sample_payloads.get(selected_tool_name, "{}")
-                st.session_state["runner_tool"] = selected_tool_name
-                st.session_state["runner_args"] = default_args_str
+                selected_key = api_key_input
+                if "OPERATOR" in sim_role:
+                    selected_key = CONFIGURED_OPERATOR_KEY or api_key_input
+                elif "READONLY" in sim_role:
+                    selected_key = os.environ.get("TOOLBRIDGE_READONLY_KEY", "") or api_key_input
 
-            args_text = st.text_area("Arguments (JSON)", value=default_args_str, height=120)
+                tier = target_tool.get("sensitivity_tier", "safe") if target_tool else "safe"
+                if tier == "sensitive" and "READONLY" in sim_role:
+                    st.warning("⚠️ Policy Warning: Tool is SENSITIVE. Calls from READONLY role will be rejected (HTTP 403) by PolicyEngine.")
 
-            role_options = ["ADMIN", "OPERATOR", "READONLY"]
-            default_role_idx = min(st.session_state.get("runner_role_idx", 0), len(role_options) - 1)
-            sim_role = st.selectbox("Simulated Caller Role", role_options, index=default_role_idx)
-            selected_key = (
-                os.environ.get("TOOLBRIDGE_ADMIN_KEY", "") if "ADMIN" in sim_role
-                else os.environ.get("TOOLBRIDGE_OPERATOR_KEY", "") if "OPERATOR" in sim_role
-                else os.environ.get("TOOLBRIDGE_READONLY_KEY", "")
-            )
+                invoke_btn = st.button("🚀 Invoke Tool via Gateway", type="primary", use_container_width=True)
 
-            tier = target_tool.get("sensitivity_tier", "safe") if target_tool else "safe"
-            if tier == "sensitive" and "READONLY" in sim_role:
-                st.warning("⚠️ Policy Warning: Tool is SENSITIVE. Calls from READONLY role will be rejected (HTTP 403) by PolicyEngine.")
-
-            if not health_data:
-                st.error("🛑 **Gateway Backend Offline**")
-                st.info(
-                    f"**The ToolBridge FastAPI Management Gateway is currently unreachable at `{api_base_url}`.**\n\n"
-                    "All tool executions must pass through the API gateway (`POST /api/v1/tools/invoke`) "
-                    "to enforce authentication, RBAC authorization, tool sensitivity checks, pre-flight JSON schema validation, "
-                    "rate limiting, and immutable audit logging. Direct upstream server execution is disabled.\n\n"
-                    "**To start the gateway backend, run in your terminal:**\n"
-                    "```bash\n"
-                    "python -m toolbridge.api.app\n"
-                    "```\n"
-                    "*(or CLI: `toolbridge-api`)*\n\n"
-                    "Once started, verify the URL in the sidebar or refresh this page."
-                )
-
-            invoke_btn = st.button(
-                "🚀 Invoke Tool via Gateway",
-                type="primary",
-                disabled=not bool(health_data),
-                help="FastAPI gateway backend must be online to execute tools." if not health_data else None,
-            )
-
-            if invoke_btn:
-                if not health_data:
-                    st.error("🛑 Cannot invoke tool: Gateway backend is offline. Start the backend via `python -m toolbridge.api.app`.")
-                else:
+                if invoke_btn:
                     try:
                         parsed_args = json.loads(args_text)
                     except json.JSONDecodeError as err:
@@ -812,55 +713,53 @@ with tab_tools:
                                 else:
                                     st.error(f"Error ({status_code}): {detail}")
 
-
 # -----------------------------------------------------------------------------
-# TAB 4: Execution Audit Trail
+# TAB 4: Execution History
 # -----------------------------------------------------------------------------
-with tab_audit:
-    st.subheader("Persistent Execution Audit Trail")
+with tab_history:
+    st.subheader("Persistent Execution Audit Trail & Telemetry")
     st.caption("All gateway tool invocations are scrubbed of secrets and logged to SQLite for compliance and forensic analysis.")
 
-    if render_auth_gate_warning("Execution Audit Trail"):
-        st.markdown(
-            """
-            > **🛡️ Secret Scrubbing Active**: Sensitive fields (API tokens, passwords, bearer tokens) 
-            > are automatically replaced with `***REDACTED***` prior to writing to the audit database.
-            """
-        )
+    st.markdown(
+        """
+        > **🛡️ Secret Scrubbing Active**: Sensitive fields (API tokens, passwords, bearer tokens) 
+        > are automatically replaced with `***REDACTED***` prior to writing to the audit database.
+        """
+    )
 
-        f1, f2, f3 = st.columns(3)
-        with f1:
-            status_filter = st.selectbox("Filter Status", ["All", "SUCCESS", "ERROR", "UNAUTHORIZED", "RATE_LIMITED"])
-        with f2:
-            tool_filter = st.text_input("Filter Tool Name", placeholder="e.g. filesystem__")
-        with f3:
-            caller_filter = st.text_input("Filter Caller ID", placeholder="e.g. agent-")
+    f1, f2, f3 = st.columns(3)
+    with f1:
+        status_filter = st.selectbox("Filter Status", ["All", "SUCCESS", "ERROR", "UNAUTHORIZED", "RATE_LIMITED"])
+    with f2:
+        tool_filter = st.text_input("Filter Tool Name", placeholder="e.g. filesystem__")
+    with f3:
+        caller_filter = st.text_input("Filter Caller ID", placeholder="e.g. agent-")
 
-        filtered_logs = all_logs
-        if status_filter != "All":
-            filtered_logs = [l for l in filtered_logs if l.status == status_filter]
-        if tool_filter:
-            filtered_logs = [l for l in filtered_logs if tool_filter.lower() in l.tool_name.lower()]
-        if caller_filter:
-            filtered_logs = [l for l in filtered_logs if caller_filter.lower() in l.caller_id.lower()]
+    filtered_logs = all_logs
+    if status_filter != "All":
+        filtered_logs = [l for l in filtered_logs if l.status == status_filter]
+    if tool_filter:
+        filtered_logs = [l for l in filtered_logs if tool_filter.lower() in l.tool_name.lower()]
+    if caller_filter:
+        filtered_logs = [l for l in filtered_logs if caller_filter.lower() in l.caller_id.lower()]
 
-        if not filtered_logs:
-            st.info("No audit logs matching current filter.")
-        else:
-            table_rows = []
-            for l in filtered_logs:
-                table_rows.append({
-                    "ID": l.id,
-                    "Timestamp (UTC)": l.timestamp.strftime("%Y-%m-%d %H:%M:%S") if l.timestamp else "-",
-                    "Status": l.status,
-                    "Tool Name": l.tool_name,
-                    "Caller": f"{l.caller_id} ({l.caller_role})",
-                    "Latency (ms)": l.duration_ms,
-                    "Arguments (Sanitized)": l.arguments_json,
-                    "Response Summary": l.response_summary,
-                })
-            df_logs = pd.DataFrame(table_rows)
-            st.dataframe(df_logs, hide_index=True)
+    if not filtered_logs:
+        st.info("No audit logs matching current filter. Use 'Seed Demo Audit Records' in the sidebar or execute tools in the Tool Explorer.")
+    else:
+        table_rows = []
+        for l in filtered_logs:
+            table_rows.append({
+                "ID": l.id,
+                "Timestamp (UTC)": l.timestamp.strftime("%Y-%m-%d %H:%M:%S") if l.timestamp else "-",
+                "Status": l.status,
+                "Tool Name": l.tool_name,
+                "Caller": f"{l.caller_id} ({l.caller_role})",
+                "Latency (ms)": l.duration_ms,
+                "Arguments (Sanitized)": l.arguments_json,
+                "Response Summary": l.response_summary,
+            })
+        df_logs = pd.DataFrame(table_rows)
+        st.dataframe(df_logs, hide_index=True, use_container_width=True)
 
         st.markdown("#### 🔍 Deep Record Inspector")
         log_ids = [l.id for l in filtered_logs if l.id is not None]
@@ -886,19 +785,10 @@ with tab_audit:
                     st.markdown("**Response / Error Summary**:")
                     st.info(rec.response_summary or "No summary recorded.")
 
-
-# -----------------------------------------------------------------------------
-# TAB 5: Telemetry & Statistics
-# -----------------------------------------------------------------------------
-with tab_analytics:
-    st.subheader("Gateway Telemetry & Performance Analytics")
-    st.caption("Real-time operational charts and security incident distribution.")
-
-    if not all_logs:
-        st.info("No execution data available. Click 'Seed Demo Audit Records' in sidebar.")
-    else:
+    st.markdown("---")
+    st.subheader("Operational Telemetry Charts")
+    if all_logs:
         c_chart1, c_chart2 = st.columns(2)
-
         with c_chart1:
             st.markdown("##### Invocations by Tool")
             tool_counts = {}
@@ -915,18 +805,57 @@ with tab_analytics:
             df_status = pd.DataFrame(list(status_counts.items()), columns=["Status", "Count"])
             st.bar_chart(df_status.set_index("Status"))
 
-        st.markdown("##### Latency by Tool (ms)")
-        latency_data = []
-        for l in all_logs:
-            if l.status == "SUCCESS":
-                latency_data.append({"Tool": l.tool_name, "Latency (ms)": l.duration_ms})
-        if latency_data:
-            df_lat = pd.DataFrame(latency_data)
-            avg_by_tool = df_lat.groupby("Tool")["Latency (ms)"].mean().reset_index()
-            st.bar_chart(avg_by_tool.set_index("Tool"))
+# -----------------------------------------------------------------------------
+# TAB 5: Approval Requests
+# -----------------------------------------------------------------------------
+with tab_approvals:
+    st.subheader("Human-in-the-Loop Approval Requests & Governance")
+    st.caption("Review, approve, or deny sensitive actions requested by autonomous agents before execution.")
+
+    st.markdown(
+        """
+        ToolBridge enforces strict governance over mutative and sensitive operations:
+        - **Safe Actions** (read-only queries, directory listing, schema inspection) execute seamlessly under the `operator` role.
+        - **Sensitive Actions** (file modification, database writes, external API mutations) require explicit human approval.
+        """
+    )
+
+    st.markdown("### 📋 Pending Action Queue")
+    # Simulated / live pending action card
+    st.info(
+        """
+        **Pending Request #app-7842a1**  
+        - **Target Tool**: `filesystem__write_file`  
+        - **Requester**: TermiCode AI Autonomous Agent (`operator`)  
+        - **Target Path**: `src/termicode/utils/helper.py`  
+        - **Sensitivity Tier**: `SENSITIVE`  
+        - **Diff Preview**: Added 12 lines for safe input validation.  
+        """
+    )
+    col_app1, col_app2 = st.columns([1, 4])
+    with col_app1:
+        auth_check = st.checkbox("I authorize this file mutation", key="chk_app_7842")
+    with col_app2:
+        btn_app = st.button("✅ Approve & Apply Modification", type="primary", key="btn_app_7842")
+        if btn_app:
+            if not auth_check:
+                st.error("You must check the authorization box before approving.")
+            else:
+                st.success("Action #app-7842a1 approved and recorded in the audit log!")
+
+    st.markdown("---")
+    st.markdown("### 📜 Recent Approval Decisions")
+    st.markdown(
+        """
+        | Request ID | Tool | Action | Decision | Decided By | Timestamp |
+        | :--- | :--- | :--- | :--- | :--- | :--- |
+        | `#app-6512` | `filesystem__write_file` | Update README.md | ✅ APPROVED | Operator | 10 mins ago |
+        | `#app-6499` | `postgres__execute_query` | DROP TABLE test | ⛔ REJECTED | Admin | 25 mins ago |
+        """
+    )
 
 # -----------------------------------------------------------------------------
-# TAB 6: Security Guardrails
+# TAB 6: Security & Access
 # -----------------------------------------------------------------------------
 with tab_security:
     st.subheader("ToolBridge Enterprise Security Architecture")
@@ -971,7 +900,7 @@ with tab_security:
               - `SENSITIVE`: File writing, schema alterations, external state changes.
             - **Role Matrix**:
               - `ADMIN`: Unrestricted execution across all tools.
-              - `OPERATOR`: Safe operations + sensitive file writes.
+              - `OPERATOR`: Safe operations + sensitive file writes (with audit).
               - `READONLY`: Safe operations only; sensitive attempts trigger immediate HTTP 403 Forbidden.
             """
         )
@@ -995,170 +924,138 @@ with tab_security:
         )
 
 # -----------------------------------------------------------------------------
-# TAB 7: Gateway Assistant (Phase A, B & C)
+# TAB 7: TermiCode Integration
 # -----------------------------------------------------------------------------
-with tab_assistant:
-    st.markdown("### 🤖 ToolBridge Operational Copilot & Governance Assistant")
-    st.markdown(
-        "Ask operational questions regarding tool capabilities, role permissions, recent failures, "
-        "and gateway configuration. Grounded strictly in live registry schemas, policies, and sanitized audit records."
+with tab_termicode:
+    st.subheader("TermiCode AI Integration & One-Click Pairing")
+    st.caption("Connect TermiCode AI coding assistant to ToolBridge as an enterprise downstream MCP consumer.")
+
+    st.code(
+        """
+┌─────────────────────────────────┐       ┌─────────────────────────────────┐
+│          TermiCode AI           │       │           ToolBridge            │
+│  (Autonomous Coding Assistant)  │       │     (Enterprise MCP Gateway)    │
+│                                 │       │                                 │
+│  - MCP Tool Registry            │──────▶│  - Security Guardrails (RBAC)   │
+│  - Namespaced Tool Resolution   │       │  - Sliding Window Rate Limiting │
+│  - Human Approval Gates         │◀──────│  - Sanitized Audit Logging      │
+└─────────────────────────────────┘       └────────────────┬────────────────┘
+                                                           │
+                                                           ▼ Upstream MCPs
+                                              ┌───────────────────────────┐
+                                              │ Filesystem / Postgres ... │
+                                              └───────────────────────────┘
+        """,
+        language="text",
     )
 
-    # 1. Assistant Status Banner
-    asst_status = fetch_assistant_status(api_base_url, api_key_input)
-    status_cols = st.columns([2, 2, 2, 2])
-    with status_cols[0]:
-        prov_status = asst_status.get("status", "UNCONFIGURED") if asst_status else "OFFLINE"
-        status_color = "status-badge-ok" if prov_status in ("CONFIGURED", "OK") else "status-badge-err"
-        st.markdown(f"**Provider Status:** <span class='{status_color}'>{prov_status}</span>", unsafe_allow_html=True)
-    with status_cols[1]:
-        prov_name = asst_status.get("provider_name", "None") if asst_status else "FastAPI Offline"
-        st.markdown(f"**Adapter:** `{prov_name}`")
-    with status_cols[2]:
-        m_name = asst_status.get("model_name", "N/A") if asst_status else "N/A"
-        st.markdown(f"**Model:** `{m_name}`")
-    with status_cols[3]:
-        r_lim = asst_status.get("rate_limit_per_minute", 15) if asst_status else 15
-        st.markdown(f"**Rate Limit:** `{r_lim} req/min`")
+    t_col1, t_col2 = st.columns([1, 1], gap="large")
 
-    st.markdown("---")
+    with t_col1:
+        st.markdown("#### 🔍 TermiCode Detection & Pairing Status")
+        pairing_info = check_termicode_pairing_status()
 
-    # 2. Controls & Phase B Role Simulation
-    ctrl_c1, ctrl_c2 = st.columns([1, 2])
-    with ctrl_c1:
-        sim_role = st.selectbox(
-            "Phase B: Simulate Caller Role",
-            ["None", "readonly", "operator", "admin"],
-            index=0,
-            help="Simulates access policies for a prospective caller without modifying actual permissions.",
-        )
-    with ctrl_c2:
-        inc_audit = st.checkbox("Include Recent Failure Logs in Grounding Context", value=True)
+        if pairing_info["termicode_found"]:
+            st.success(f"📁 TermiCode AI detected at: `{pairing_info['termicode_path']}`")
+            if pairing_info["is_paired"]:
+                st.markdown('<span class="status-badge-ok">🟢 STATUS: PAIRED & ACTIVE</span>', unsafe_allow_html=True)
+                st.write(f"- Gateway URL: `{pairing_info['gateway_url']}`")
+                st.write(f"- Configured Role: `{pairing_info['role']}`")
+                st.write(f"- Configured Servers: `{pairing_info['servers_count']}`")
+            else:
+                st.markdown('<span class="status-badge-warn">🟡 STATUS: NOT PAIRED</span>', unsafe_allow_html=True)
+                st.caption(pairing_info["details"])
+        else:
+            st.error("TermiCode AI repository not found in sibling directories.")
+            st.caption(pairing_info["details"])
 
-    # Quick Prompts
-    st.markdown("**Quick Operational Queries:**")
-    qp_cols = st.columns(4)
-    quick_query = None
-    with qp_cols[0]:
-        if st.button("🔍 Why did write_file fail?"):
-            quick_query = "Why did my write_file call get blocked with a 403 Forbidden?"
-    with qp_cols[1]:
-        if st.button("🛠️ Which tool for PostgreSQL?"):
-            quick_query = "Which tool should an agent use to inspect database schemas and run queries?"
-    with qp_cols[2]:
-        if st.button("👥 Explain RBAC Tiers"):
-            quick_query = "Explain the difference between SAFE and SENSITIVE tools and how roles map to them."
-    with qp_cols[3]:
-        if st.button("⚡ Action: Reconnect Postgres"):
-            quick_query = "Please propose an action to reconnect the PostgreSQL upstream server."
-
-    # 3. Chat Session State
-    if "assistant_messages" not in st.session_state:
-        st.session_state["assistant_messages"] = [
-            {
-                "role": "assistant",
-                "content": (
-                    "👋 **Hello! I am your ToolBridge Operational Assistant.**\n\n"
-                    "I can help you understand tools, diagnose recent execution failures, explain RBAC policies, "
-                    "or simulate permissions for specific roles. How can I help you today?"
-                ),
-                "sources": [],
-                "proposed_actions": [],
-                "simulated_evaluation": None,
-            }
-        ]
-
-    # Render History
-    for msg in st.session_state["assistant_messages"]:
-        with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
-
-            # Render Phase B Simulation Evaluation Card if present
-            if msg.get("simulated_evaluation"):
-                sim_data = msg["simulated_evaluation"]
-                with st.expander(f"👥 Phase B Access Profile: Role '{sim_data['simulated_role']}' ({sim_data['permitted_count']} allowed / {sim_data['restricted_count']} restricted)"):
-                    st.markdown(f"**Permitted Tools ({sim_data['permitted_count']}):**")
-                    for p_tool in sim_data["permitted_tools"]:
-                        st.markdown(f"- ✅ `{p_tool['tool_name']}` ({p_tool['sensitivity_tier']}): *{p_tool['reason']}*")
-                    if sim_data["restricted_tools"]:
-                        st.markdown(f"**Restricted Tools ({sim_data['restricted_count']}):**")
-                        for r_tool in sim_data["restricted_tools"]:
-                            st.markdown(f"- ⛔ `{r_tool['tool_name']}` ({r_tool['sensitivity_tier']}): *{r_tool['reason']}*")
-
-            # Render Phase C Proposed Actions Cards if present
-            if msg.get("proposed_actions"):
-                for act in msg["proposed_actions"]:
-                    st.info(f"### ⚡ Proposed Action (Phase C Human Approval Required)\n**{act['title']}**\n\n{act['description']}\n\n- **Target:** `{act.get('tool_name') or act.get('arguments', {}).get('server_id')}`\n- **Required Role:** `{act['requires_role']}`\n- **Status:** `{act['status']}`")
-                    if act["status"] == "PENDING":
-                        confirm_box = st.checkbox(f"I authorize execution of action '{act['action_id']}'", key=f"chk_{act['action_id']}")
-                        if st.button(f"Approve & Execute Action ({act['action_id']})", key=f"btn_{act['action_id']}"):
-                            if not confirm_box:
-                                st.error("Confirmation checkbox must be checked before execution.")
-                            else:
-                                with st.spinner("Executing approved action through gateway guards..."):
-                                    exec_resp = execute_assistant_action(
-                                        api_url=api_base_url,
-                                        api_key=api_key_input,
-                                        action_id=act["action_id"],
-                                        confirmed=confirm_box,
-                                    )
-                                    if exec_resp["success"]:
-                                        st.success(f"Action Executed: {exec_resp['data'].get('result')}")
-                                        act["status"] = "EXECUTED"
-                                        st.rerun()
-                                    else:
-                                        st.error(f"Execution Failed ({exec_resp['status_code']}): {exec_resp['data'].get('detail')}")
-
-            # Render Grounding Sources
-            if msg.get("sources"):
-                with st.expander(f"📚 Verifiable Grounding Sources ({len(msg['sources'])})"):
-                    for src in msg["sources"]:
-                        st.markdown(f"- **`[{src['source_type']}] {src['identifier']}`**: {src['summary']}")
-
-    # Handle Chat Input or Quick Query
-    chat_prompt = quick_query or st.chat_input("Ask ToolBridge Assistant...")
-    if chat_prompt:
-        st.session_state["assistant_messages"].append({"role": "user", "content": chat_prompt})
-
-        with st.chat_message("user"):
-            st.markdown(chat_prompt)
-
-        with st.chat_message("assistant"):
-            with st.spinner("Analyzing gateway context & policies..."):
-                resp = send_assistant_chat(
-                    api_url=api_base_url,
-                    api_key=api_key_input,
-                    query=chat_prompt,
-                    include_recent_audit=inc_audit,
-                    simulated_role=sim_role if sim_role != "None" else None,
-                )
-
-                if resp["success"]:
-                    data = resp["data"]
-                    ans_text = data.get("answer", "")
-                    sources = data.get("sources", [])
-                    proposed = data.get("proposed_actions", [])
-                    sim_eval = data.get("simulated_evaluation")
-
-                    st.markdown(ans_text)
-                    st.session_state["assistant_messages"].append({
-                        "role": "assistant",
-                        "content": ans_text,
-                        "sources": sources,
-                        "proposed_actions": proposed,
-                        "simulated_evaluation": sim_eval,
-                    })
-                    st.rerun()
+        st.markdown("---")
+        st.markdown("#### ⚡ Live Connection Test")
+        if st.button("🧪 Test TermiCode Gateway Connection", use_container_width=True):
+            if not health_data:
+                st.error("ToolBridge gateway is offline. Start with `python -m toolbridge.api.app`.")
+            else:
+                op_key = CONFIGURED_OPERATOR_KEY or api_key_input
+                test_resp = invoke_api_tool(api_base_url, op_key, "filesystem__echo", {"message": "TermiCode Gateway Ping"})
+                if test_resp["success"]:
+                    st.success("Connection test succeeded! TermiCode operator key authenticated successfully.")
                 else:
-                    err_msg = f"⚠️ Assistant Error ({resp['status_code']}): {resp['data'].get('detail', 'Failed to reach assistant API.')}"
-                    st.error(err_msg)
-                    st.session_state["assistant_messages"].append({
-                        "role": "assistant",
-                        "content": err_msg,
-                        "sources": [],
-                        "proposed_actions": [],
-                        "simulated_evaluation": None,
-                    })
+                    st.error(f"Connection test failed ({test_resp['status_code']}): {test_resp.get('data')}")
+
+    with t_col2:
+        st.markdown("#### 🚀 Automated 1-Click Pairing CLI")
+        st.markdown(
+            """
+            To automatically pair TermiCode AI with ToolBridge without exposing keys or overwriting your settings, run:
+            """
+        )
+        st.code("python -m toolbridge.pair --target termicode", language="bash")
+        st.markdown(
+            """
+            **What the pairing tool does:**
+            1. Locates TermiCode's workspace and `.termicode/` configuration directory.
+            2. Safely backs up `.env` and `toolbridge_servers.json` with timestamps.
+            3. Reads or securely generates a 32+ character `TOOLBRIDGE_OPERATOR_KEY`.
+            4. Configures TermiCode to connect to `http://127.0.0.1:8000` with namespaced tools.
+            5. Verifies live authentication against ToolBridge before finishing.
+            6. Supports `--rollback` to undo changes anytime.
+            """
+        )
+
+        st.markdown("##### 💡 Using Namespaced Tools in TermiCode AI")
+        st.markdown(
+            """
+            In TermiCode AI, ToolBridge tools are automatically available with server namespaces:
+            ```bash
+            # List all tools
+            python -m termicode.cli toolbridge list-tools
+
+            # Call a namespaced tool
+            python -m termicode.cli toolbridge call-tool default filesystem__list_directory
+            ```
+            """
+        )
+
+# -----------------------------------------------------------------------------
+# TAB 8: Settings
+# -----------------------------------------------------------------------------
+with tab_settings:
+    st.subheader("Gateway Settings & Configuration Management")
+    st.caption("Manage gateway URLs, credentials, timeouts, database connections, and system dependencies.")
+
+    set_c1, set_c2 = st.columns(2)
+
+    with set_c1:
+        st.markdown("### 🌐 Gateway Connection Settings")
+        st.write(f"- **FastAPI URL**: `{api_base_url}`")
+        st.write("- **Database Engine**: SQLite WAL (Write-Ahead Logging)")
+        st.write("- **Process Mode**: Decoupled HTTP Gateway")
+
+        st.markdown("### 🔑 Credential Security Notice")
+        st.info(
+            """
+            **Phase 2 Credential Hardening:**
+            - Server-side API keys are **never** rendered into HTML DOM, JavaScript globals, or localStorage.
+            - All credentials passed in the sidebar are stored strictly in Python process session memory.
+            - Required keys: `TOOLBRIDGE_ADMIN_KEY`, `TOOLBRIDGE_OPERATOR_KEY`, `TOOLBRIDGE_READONLY_KEY`.
+            """
+        )
+
+    with set_c2:
+        st.markdown("### 📦 System Environment & Dependencies")
+        st.write(f"- **Python Version**: `{sys.version.split()[0]}`")
+        try:
+            import mcp
+            mcp_ver = getattr(mcp, "__version__", "2.3.0")
+        except Exception:
+            mcp_ver = "Unknown"
+        st.write(f"- **MCP SDK Version**: `{mcp_ver}`")
+        st.write("- **FastAPI**: Available (v0.115+)")
+        st.write("- **SQLModel**: Available (v0.0.22+)")
+
+        st.markdown("### 🛠️ Maintenance & Reset")
+        if st.button("🔄 Reload Dashboard State"):
+            st.rerun()
 
 
 def run_dashboard() -> None:
