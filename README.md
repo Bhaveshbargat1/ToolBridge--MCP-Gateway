@@ -9,6 +9,14 @@
 
 > **ToolBridge** is a high-performance, enterprise-grade **Model Context Protocol (MCP) Gateway** that multiplexes multiple upstream MCP servers into a single, secure, namespaced endpoint for downstream AI applications (Claude Desktop, Cursor, IDEs, and autonomous LLM agents like TermiCode AI). It enforces pre-flight JSON schema validation, Role-Based Access Control (RBAC), transport-level SSRF / DNS rebinding defense, Fernet secret encryption at rest, rate limiting, and immutable audit logging.
 
+## 🌐 Live Cloud Demo
+
+- **Gateway Control Center:** https://toolbridge-mcp-gateway.onrender.com/
+- **Interactive API Docs (Swagger):** https://toolbridge-mcp-gateway.onrender.com/docs
+- **Readiness Probe:** https://toolbridge-mcp-gateway.onrender.com/health/ready
+- **Public Read-Only Demo Key:** `tb_3aNNQ-GvT5yzfoimuxRUJqu4ot5L7vKJ0TTO_1DtB0g`
+  - Click **Keys Set** in the top-right and paste this key into **Readonly Key** (and select **Role: Readonly**) to load all **13 MCP tools** (`filesystem`, `postgres`, `github`), run **DB Query** / **List Files**, and test **SQLi Block**, **Traversal Block**, and **RBAC 403** enforcement.
+
 ---
 
 ## 📑 Table of Contents
