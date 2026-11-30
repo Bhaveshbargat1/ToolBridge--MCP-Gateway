@@ -16,14 +16,6 @@
           fontFamily: {
             sans: ['Inter', 'sans-serif'],
             mono: ['JetBrains Mono', 'monospace'],
-          },
-          colors: {
-            brand: {
-              50: '#eef8ff',
-              500: '#0284c7',
-              600: '#0369a1',
-              700: '#075985',
-            }
           }
         }
       }
@@ -33,7 +25,7 @@
     body { font-family: 'Inter', sans-serif; }
     pre, code { font-family: 'JetBrains Mono', monospace; }
     .glass-card {
-      background: rgba(15, 23, 42, 0.75);
+      background: rgba(15, 23, 42, 0.78);
       backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.08);
     }
@@ -45,244 +37,143 @@
 <body class="h-full flex flex-col bg-slate-950 text-slate-100 antialiased selection:bg-sky-500 selection:text-white">
 
   <!-- Top Navbar -->
-  <header role="banner" class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-50">
+  <header role="banner" class="border-b border-slate-800 bg-slate-900/85 backdrop-blur sticky top-0 z-50">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
       <div class="flex items-center space-x-3">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20 text-white font-bold text-xl" aria-hidden="true">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20 text-white font-bold text-lg" aria-hidden="true">
           🌉
         </div>
         <div>
           <div class="flex items-center space-x-2">
-            <span class="font-bold text-lg tracking-tight bg-gradient-to-r from-white via-slate-200 to-sky-400 bg-clip-text text-transparent">ToolBridge</span>
-            <span class="text-xs px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20 font-medium">Enterprise Gateway</span>
+            <span class="font-bold text-base tracking-tight bg-gradient-to-r from-white via-slate-200 to-sky-400 bg-clip-text text-transparent">ToolBridge</span>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20 font-medium">Enterprise MCP Gateway</span>
           </div>
-          <p class="text-xs text-slate-400">Model Context Protocol (MCP) Aggregator</p>
+          <p class="text-[11px] text-slate-400">Zero-Trust MCP Control & Data Plane</p>
         </div>
       </div>
 
-      <!-- Right controls: Role Selector & Health -->
-      <nav role="navigation" aria-label="Gateway Navigation Controls" class="flex items-center space-x-4">
-        <div id="healthBadge" class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium" role="status" aria-live="polite">
-          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true"></span>
-          <span id="healthText">Gateway Online</span>
+      <!-- Right controls -->
+      <nav role="navigation" aria-label="Gateway Navigation Controls" class="flex items-center space-x-3">
+        <div id="healthBadge" class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 text-slate-300 text-xs font-medium" role="status" aria-live="polite">
+          <span id="healthDot" class="w-2 h-2 rounded-full bg-slate-400 animate-pulse" aria-hidden="true"></span>
+          <span id="healthText">Checking...</span>
         </div>
 
         <div class="flex items-center space-x-2 bg-slate-800/80 p-1 rounded-lg border border-slate-700/60">
           <label for="roleSelector" class="text-xs text-slate-400 pl-2">Role:</label>
-          <select id="roleSelector" aria-label="User RBAC Role Selector" onchange="updateSelectedRole()" class="bg-slate-900 text-xs text-slate-200 rounded px-2.5 py-1 border border-slate-700 focus:outline-none focus:border-sky-500">
-            <option value="admin">Admin (Full Access)</option>
-            <option value="operator">Operator (Safe + Writes)</option>
-            <option value="readonly">Read-Only (Restricted)</option>
+          <select id="roleSelector" aria-label="User RBAC Role Selector" onchange="updateSelectedRole()" class="bg-slate-900 text-xs text-slate-200 rounded px-2 py-1 border border-slate-700 focus:outline-none focus:border-sky-500">
+            <option value="admin">Admin</option>
+            <option value="operator">Operator</option>
+            <option value="readonly">Read-Only</option>
           </select>
         </div>
 
-        <button onclick="toggleKeyModal()" aria-label="View and configure API Keys" class="text-xs px-3 py-1.5 rounded-lg bg-sky-950/60 hover:bg-sky-900/60 text-sky-300 border border-sky-800/60 transition flex items-center space-x-1.5" title="View & Configure API Keys">
+        <button onclick="toggleKeyModal()" id="btnKeysNav" aria-label="Configure API Keys" class="text-xs px-3 py-1.5 rounded-lg bg-sky-950/60 hover:bg-sky-900/60 text-sky-300 border border-sky-800/60 transition flex items-center space-x-1.5">
           <i class="fa-solid fa-key text-sky-400" aria-hidden="true"></i>
-          <span>Keys</span>
+          <span id="navKeyLabel">API Keys</span>
         </button>
 
-        <a href="/docs" target="_blank" aria-label="Open Swagger REST API interactive documentation in a new tab" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1.5">
+        <a href="/docs" target="_blank" aria-label="Open Swagger REST API interactive documentation" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1.5">
           <i class="fa-solid fa-code text-sky-400" aria-hidden="true"></i>
-          <span>Swagger API</span>
+          <span>API Docs</span>
         </a>
       </nav>
     </div>
   </header>
 
   <!-- Main Content Container -->
-  <main role="main" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">
+  <main role="main" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
-    <!-- KPI Metric Cards -->
+    <!-- Live KPI Metric Cards -->
     <div role="region" aria-label="Gateway Key Metrics" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <div class="glass-card rounded-xl p-5 border border-slate-800">
-        <div class="flex items-center justify-between text-slate-400 mb-2">
-          <span class="text-xs font-semibold uppercase tracking-wider">Upstream Servers</span>
+      <div class="glass-card rounded-xl p-4 border border-slate-800">
+        <div class="flex items-center justify-between text-slate-400 mb-1.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider">Upstream Servers</span>
           <i class="fa-solid fa-server text-sky-400"></i>
         </div>
-        <div class="text-2xl font-bold text-white" id="statServers">3 / 3 Active</div>
-        <p class="text-xs text-emerald-400 mt-1 flex items-center">
-          <i class="fa-solid fa-check-circle mr-1"></i> Filesystem, Postgres, GitHub
-        </p>
+        <div class="text-2xl font-bold text-white" id="statServers">—</div>
+        <p class="text-[11px] text-slate-400 mt-1" id="statServersSub">Checking readiness probe...</p>
       </div>
 
-      <div class="glass-card rounded-xl p-5 border border-slate-800">
-        <div class="flex items-center justify-between text-slate-400 mb-2">
-          <span class="text-xs font-semibold uppercase tracking-wider">Discovered Tools</span>
+      <div class="glass-card rounded-xl p-4 border border-slate-800">
+        <div class="flex items-center justify-between text-slate-400 mb-1.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider">Discovered Tools</span>
           <i class="fa-solid fa-toolbox text-indigo-400"></i>
         </div>
-        <div class="text-2xl font-bold text-white" id="statTools">11 Tools</div>
-        <p class="text-xs text-slate-400 mt-1 flex items-center">
-          <i class="fa-solid fa-shield-halved text-sky-400 mr-1"></i> Pre-flight validated & namespaced
-        </p>
+        <div class="text-2xl font-bold text-white" id="statTools">—</div>
+        <p class="text-[11px] text-slate-400 mt-1" id="statToolsSub">Schema-validated & namespaced</p>
       </div>
 
-      <div class="glass-card rounded-xl p-5 border border-slate-800">
-        <div class="flex items-center justify-between text-slate-400 mb-2">
-          <span class="text-xs font-semibold uppercase tracking-wider">Security Guardrails</span>
-          <i class="fa-solid fa-shield-virus text-emerald-400"></i>
+      <div class="glass-card rounded-xl p-4 border border-slate-800">
+        <div class="flex items-center justify-between text-slate-400 mb-1.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider">Gateway Uptime</span>
+          <i class="fa-solid fa-heart-pulse text-emerald-400"></i>
         </div>
-        <div class="text-2xl font-bold text-emerald-400">7 Layers Active</div>
-        <p class="text-xs text-slate-400 mt-1">Sandbox + AST Guard + RBAC</p>
+        <div class="text-2xl font-bold text-emerald-400" id="statUptime">—</div>
+        <p class="text-[11px] text-slate-400 mt-1">RBAC + SSRF + AST Guards Active</p>
       </div>
 
-      <div class="glass-card rounded-xl p-5 border border-slate-800">
-        <div class="flex items-center justify-between text-slate-400 mb-2">
-          <span class="text-xs font-semibold uppercase tracking-wider">Audit Log Persistence</span>
+      <div class="glass-card rounded-xl p-4 border border-slate-800">
+        <div class="flex items-center justify-between text-slate-400 mb-1.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider">Audit Records</span>
           <i class="fa-solid fa-database text-amber-400"></i>
         </div>
-        <div class="text-2xl font-bold text-white" id="statAudits">Live SQLite</div>
-        <p class="text-xs text-amber-400/90 mt-1 flex items-center">
-          <i class="fa-solid fa-lock mr-1"></i> Auto-sanitized (***REDACTED***)
-        </p>
+        <div class="text-2xl font-bold text-white" id="statAudits">—</div>
+        <p class="text-[11px] text-amber-400/90 mt-1">SQLite WAL • Secrets Scrubbed</p>
       </div>
     </div>
 
-    <!-- 1-Click Interactive Demo Scenarios -->
-    <section class="space-y-3">
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="text-lg font-bold text-white flex items-center">
-            <span class="mr-2 text-sky-400">⚡</span> 1-Click Interactive Scenarios
-          </h2>
-          <p class="text-xs text-slate-400">Click any card below to instantly test ToolBridge's routing, database fallback, and security guardrails.</p>
-        </div>
-        <button onclick="seedDemoLogs()" class="text-xs px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 transition flex items-center space-x-1">
-          <i class="fa-solid fa-dice mr-1"></i> Seed 12 Demo Traces
-        </button>
+    <!-- Auth Prompt Banner (shown only if no keys in session) -->
+    <div id="authNoticeBanner" class="hidden rounded-xl px-4 py-3 bg-sky-950/50 border border-sky-800/60 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div class="flex items-center space-x-2 text-sky-200">
+        <i class="fa-solid fa-key text-sky-400"></i>
+        <span>Enter an API key from your <code class="text-sky-300">.env</code> file to load dynamic upstream tools, inspect servers, and run live invocations.</span>
       </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-        <!-- 1. Query Database -->
-        <div onclick="runScenario('db')" class="glass-card rounded-xl p-4 border border-slate-800 hover:border-sky-500/50 hover:bg-slate-900/90 transition cursor-pointer group">
-          <div class="flex items-start justify-between">
-            <div class="w-8 h-8 rounded-lg bg-sky-500/10 text-sky-400 flex items-center justify-center font-bold text-sm group-hover:scale-110 transition">
-              <i class="fa-solid fa-database"></i>
-            </div>
-            <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">SAFE</span>
-          </div>
-          <h3 class="text-sm font-semibold text-white mt-2 group-hover:text-sky-300 transition">Query Customers Database</h3>
-          <p class="text-xs text-slate-400 mt-1 line-clamp-2">Executes approved read-only parameterized query against customers table.</p>
-          <div class="mt-3 flex items-center text-xs text-sky-400 font-medium group-hover:translate-x-1 transition">
-            Run Test <i class="fa-solid fa-arrow-right ml-1 text-[10px]"></i>
-          </div>
-        </div>
-
-        <!-- 2. List Filesystem -->
-        <div onclick="runScenario('fs')" class="glass-card rounded-xl p-4 border border-slate-800 hover:border-sky-500/50 hover:bg-slate-900/90 transition cursor-pointer group">
-          <div class="flex items-start justify-between">
-            <div class="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-400 flex items-center justify-center font-bold text-sm group-hover:scale-110 transition">
-              <i class="fa-solid fa-folder-tree"></i>
-            </div>
-            <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">SAFE</span>
-          </div>
-          <h3 class="text-sm font-semibold text-white mt-2 group-hover:text-indigo-300 transition">List Workspace Files</h3>
-          <p class="text-xs text-slate-400 mt-1 line-clamp-2">Inspects files inside the designated sandboxed workspace.</p>
-          <div class="mt-3 flex items-center text-xs text-indigo-400 font-medium group-hover:translate-x-1 transition">
-            Run Test <i class="fa-solid fa-arrow-right ml-1 text-[10px]"></i>
-          </div>
-        </div>
-
-        <!-- 3. GitHub Search -->
-        <div onclick="runScenario('gh')" class="glass-card rounded-xl p-4 border border-slate-800 hover:border-sky-500/50 hover:bg-slate-900/90 transition cursor-pointer group">
-          <div class="flex items-start justify-between">
-            <div class="w-8 h-8 rounded-lg bg-purple-500/10 text-purple-400 flex items-center justify-center font-bold text-sm group-hover:scale-110 transition">
-              <i class="fa-brands fa-github"></i>
-            </div>
-            <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">SAFE</span>
-          </div>
-          <h3 class="text-sm font-semibold text-white mt-2 group-hover:text-purple-300 transition">Search GitHub Repositories</h3>
-          <p class="text-xs text-slate-400 mt-1 line-clamp-2">Queries GitHub REST API v3 for 'modelcontextprotocol' repositories.</p>
-          <div class="mt-3 flex items-center text-xs text-purple-400 font-medium group-hover:translate-x-1 transition">
-            Run Test <i class="fa-solid fa-arrow-right ml-1 text-[10px]"></i>
-          </div>
-        </div>
-
-        <!-- 4. Trigger SQL Injection -->
-        <div onclick="runScenario('sqli')" class="glass-card rounded-xl p-4 border border-red-950 hover:border-red-500/50 hover:bg-red-950/20 transition cursor-pointer group">
-          <div class="flex items-start justify-between">
-            <div class="w-8 h-8 rounded-lg bg-red-500/10 text-red-400 flex items-center justify-center font-bold text-sm group-hover:scale-110 transition">
-              <i class="fa-solid fa-bug"></i>
-            </div>
-            <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-red-500/10 text-red-400 border border-red-500/20">SECURITY TEST</span>
-          </div>
-          <h3 class="text-sm font-semibold text-white mt-2 group-hover:text-red-300 transition">Trigger Stacked SQL Injection</h3>
-          <p class="text-xs text-slate-400 mt-1 line-clamp-2">Attempts `SELECT 1; DROP TABLE users;`. Watch AST Guard block it!</p>
-          <div class="mt-3 flex items-center text-xs text-red-400 font-medium group-hover:translate-x-1 transition">
-            Test AST Block <i class="fa-solid fa-arrow-right ml-1 text-[10px]"></i>
-          </div>
-        </div>
-
-        <!-- 5. Trigger Path Traversal -->
-        <div onclick="runScenario('traversal')" class="glass-card rounded-xl p-4 border border-amber-950 hover:border-amber-500/50 hover:bg-amber-950/20 transition cursor-pointer group">
-          <div class="flex items-start justify-between">
-            <div class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center font-bold text-sm group-hover:scale-110 transition">
-              <i class="fa-solid fa-shield-virus"></i>
-            </div>
-            <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">SECURITY TEST</span>
-          </div>
-          <h3 class="text-sm font-semibold text-white mt-2 group-hover:text-amber-300 transition">Trigger Path Traversal Escape</h3>
-          <p class="text-xs text-slate-400 mt-1 line-clamp-2">Attempts `../../windows/system32/cmd.exe`. Watch Sandbox block it!</p>
-          <div class="mt-3 flex items-center text-xs text-amber-400 font-medium group-hover:translate-x-1 transition">
-            Test Traversal Block <i class="fa-solid fa-arrow-right ml-1 text-[10px]"></i>
-          </div>
-        </div>
-
-        <!-- 6. Trigger RBAC Block -->
-        <div onclick="runScenario('rbac')" class="glass-card rounded-xl p-4 border border-orange-950 hover:border-orange-500/50 hover:bg-orange-950/20 transition cursor-pointer group">
-          <div class="flex items-start justify-between">
-            <div class="w-8 h-8 rounded-lg bg-orange-500/10 text-orange-400 flex items-center justify-center font-bold text-sm group-hover:scale-110 transition">
-              <i class="fa-solid fa-user-lock"></i>
-            </div>
-            <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-orange-500/10 text-orange-400 border border-orange-500/20">POLICY TEST</span>
-          </div>
-          <h3 class="text-sm font-semibold text-white mt-2 group-hover:text-orange-300 transition">Trigger RBAC 403 Forbidden</h3>
-          <p class="text-xs text-slate-400 mt-1 line-clamp-2">Readonly role attempts sensitive file write. Watch PolicyEngine deny it!</p>
-          <div class="mt-3 flex items-center text-xs text-orange-400 font-medium group-hover:translate-x-1 transition">
-            Test RBAC Deny <i class="fa-solid fa-arrow-right ml-1 text-[10px]"></i>
-          </div>
-        </div>
-      </div>
-    </section>
+      <button onclick="toggleKeyModal()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">
+        Enter API Key
+      </button>
+    </div>
 
     <!-- Interactive Execution Playground & Live Output Window -->
     <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <!-- Left Column: Tool Selector & Arguments Input -->
+      <!-- Left Column: Tool Selector, Quick Tests & Arguments Input -->
       <div class="lg:col-span-5 glass-card rounded-xl p-5 border border-slate-800 space-y-4">
         <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-          <h3 class="font-semibold text-white flex items-center text-sm">
-            <i class="fa-solid fa-terminal text-sky-400 mr-2"></i> Custom Tool Invocation
-          </h3>
+          <h2 class="font-semibold text-white flex items-center text-sm">
+            <i class="fa-solid fa-terminal text-sky-400 mr-2"></i> Tool Execution Playground
+          </h2>
           <span id="toolTierBadge" class="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             SAFE
           </span>
         </div>
 
+        <!-- Quick Scenario Pills -->
+        <div class="space-y-1.5">
+          <span class="text-[11px] font-medium text-slate-400">Quick Tests:</span>
+          <div class="flex flex-wrap gap-1.5 text-[11px]">
+            <button onclick="runScenario('db')" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 transition">DB Query</button>
+            <button onclick="runScenario('fs')" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 transition">List Files</button>
+            <button onclick="runScenario('sqli')" class="px-2.5 py-1 rounded-md bg-red-950/50 hover:bg-red-900/50 text-red-300 border border-red-800/50 transition">SQLi Block</button>
+            <button onclick="runScenario('traversal')" class="px-2.5 py-1 rounded-md bg-amber-950/50 hover:bg-amber-900/50 text-amber-300 border border-amber-800/50 transition">Traversal Block</button>
+            <button onclick="runScenario('rbac')" class="px-2.5 py-1 rounded-md bg-orange-950/50 hover:bg-orange-900/50 text-orange-300 border border-orange-800/50 transition">RBAC 403</button>
+          </div>
+        </div>
+
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1">Target MCP Tool:</label>
-          <select id="toolSelect" onchange="onToolSelectChange()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500 font-mono">
-            <optgroup label="Filesystem MCP Server">
-              <option value="filesystem__list_directory">filesystem__list_directory</option>
-              <option value="filesystem__read_file">filesystem__read_file</option>
-              <option value="filesystem__write_file">filesystem__write_file</option>
-              <option value="filesystem__search_files">filesystem__search_files</option>
-              <option value="filesystem__get_file_info">filesystem__get_file_info</option>
-            </optgroup>
-            <optgroup label="PostgreSQL MCP Server">
-              <option value="postgres__list_tables">postgres__list_tables</option>
-              <option value="postgres__describe_table">postgres__describe_table</option>
-              <option value="postgres__execute_query" selected>postgres__execute_query</option>
-            </optgroup>
-            <optgroup label="GitHub MCP Server">
-              <option value="github__get_repository">github__get_repository</option>
-              <option value="github__list_issues">github__list_issues</option>
-              <option value="github__search_repositories">github__search_repositories</option>
-            </optgroup>
+          <label for="toolSelect" class="block text-xs font-medium text-slate-300 mb-1">Target MCP Tool:</label>
+          <select id="toolSelect" onchange="onToolSelectChange()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500 font-mono">
+            <option value="filesystem__list_directory">filesystem__list_directory</option>
+            <option value="filesystem__read_file">filesystem__read_file</option>
+            <option value="filesystem__write_file">filesystem__write_file</option>
+            <option value="postgres__list_tables">postgres__list_tables</option>
+            <option value="postgres__execute_query" selected>postgres__execute_query</option>
           </select>
+          <p id="toolDescText" class="text-[11px] text-slate-400 mt-1.5"></p>
         </div>
 
         <div>
           <div class="flex items-center justify-between mb-1">
-            <label class="text-xs font-medium text-slate-300">Arguments (JSON Payload):</label>
+            <label for="toolArgs" class="text-xs font-medium text-slate-300">Arguments (JSON Payload):</label>
             <span class="text-[10px] text-slate-500 font-mono">Pre-flight validated</span>
           </div>
           <textarea id="toolArgs" rows="6" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 text-xs font-mono text-sky-300 focus:outline-none focus:border-sky-500 custom-scrollbar">{
@@ -301,103 +192,33 @@
       <div class="lg:col-span-7 glass-card rounded-xl p-5 border border-slate-800 flex flex-col">
         <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
           <div class="flex items-center space-x-2">
-            <span class="w-3 h-3 rounded-full bg-red-500/80 inline-block"></span>
-            <span class="w-3 h-3 rounded-full bg-amber-500/80 inline-block"></span>
-            <span class="w-3 h-3 rounded-full bg-emerald-500/80 inline-block"></span>
-            <span class="text-xs font-medium text-slate-400 ml-2 font-mono">Execution Response</span>
+            <span class="w-2.5 h-2.5 rounded-full bg-slate-600 inline-block"></span>
+            <span class="text-xs font-medium text-slate-300 font-mono">Gateway Execution Response</span>
           </div>
 
           <div class="flex items-center space-x-2">
-            <span id="responseStatusBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">
-              Ready
-            </span>
-            <span id="responseLatencyBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">
-              0.0 ms
-            </span>
+            <span id="responseStatusBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">Ready</span>
+            <span id="responseLatencyBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">0.0 ms</span>
           </div>
         </div>
 
         <div class="flex-1 relative">
-          <pre id="responseOutput" class="w-full h-72 lg:h-80 bg-slate-900/90 rounded-lg p-4 text-xs font-mono text-slate-300 overflow-auto border border-slate-800/80 custom-scrollbar">Click any 1-Click Scenario card above or click 'Execute via ToolBridge Gateway' to run a custom call.</pre>
+          <pre id="responseOutput" class="w-full h-80 bg-slate-900/90 rounded-lg p-4 text-xs font-mono text-slate-300 overflow-auto border border-slate-800/80 custom-scrollbar">Select a tool or click a quick test button to invoke via POST /api/v1/tools/invoke.</pre>
         </div>
       </div>
     </section>
 
-    <!-- AI Client Integration: Connect TermiCode AI & MCP -->
-    <section role="region" aria-label="AI Client Connection Guide" class="glass-card rounded-xl p-5 border border-slate-800 space-y-4">
-      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-        <div>
-          <h2 class="text-base font-bold text-white flex items-center">
-            <span class="mr-2 text-sky-400">🤖</span> Connecting AI Clients: TermiCode AI & MCP
-          </h2>
-          <p class="text-xs text-slate-400">Integrate ToolBridge's upstream tools with TermiCode AI or downstream MCP clients.</p>
-        </div>
-        <span class="text-xs px-2.5 py-1 rounded bg-sky-500/10 text-sky-300 border border-sky-500/30 font-mono">
-          Endpoint: http://127.0.0.1:8000
-        </span>
-      </div>
-
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-        <div class="bg-slate-900/90 rounded-lg p-3.5 border border-slate-800 space-y-2">
-          <h3 class="font-semibold text-white flex items-center text-xs">
-            <i class="fa-solid fa-terminal text-sky-400 mr-1.5"></i> TermiCode CLI Integration
-          </h3>
-          <p class="text-slate-400 text-[11px]">Connect your terminal coding agent to ToolBridge Gateway:</p>
-          <pre class="bg-slate-950 p-2.5 rounded text-[11px] font-mono text-sky-300 overflow-x-auto select-all"># 1. Register gateway in TermiCode
-termicode toolbridge add-server gateway http://127.0.0.1:8000 --token &lt;YOUR_KEY&gt;
-
-# 2. List discovered MCP tools
-termicode toolbridge list-tools gateway
-
-# 3. Call tool or chat interactively
-termicode chat</pre>
-        </div>
-
-        <div class="bg-slate-900/90 rounded-lg p-3.5 border border-slate-800 space-y-2">
-          <h3 class="font-semibold text-white flex items-center text-xs">
-            <i class="fa-solid fa-laptop-code text-emerald-400 mr-1.5"></i> TermiCode Local Companion
-          </h3>
-          <p class="text-slate-400 text-[11px]">Run TermiCode companion to connect this browser UI to your local workspace:</p>
-          <pre class="bg-slate-950 p-2.5 rounded text-[11px] font-mono text-emerald-300 overflow-x-auto select-all"># Start companion on local machine
-termicode companion --port 8765
-
-# Open browser or connect below:
-http://127.0.0.1:8765</pre>
-          <div class="pt-1 flex items-center space-x-2">
-            <input type="text" id="companionUrlInput" value="http://127.0.0.1:8765" placeholder="http://127.0.0.1:8765" class="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-200 font-mono">
-            <button onclick="checkCompanionHealth()" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] font-medium">Ping</button>
-          </div>
-          <p id="companionStatusText" class="text-[10px] text-slate-500">Companion disconnected. Run `termicode companion` locally.</p>
-        </div>
-
-        <div class="bg-slate-900/90 rounded-lg p-3.5 border border-slate-800 space-y-2">
-          <h3 class="font-semibold text-white flex items-center text-xs">
-            <i class="fa-solid fa-desktop text-indigo-400 mr-1.5"></i> Claude Desktop / Stdio
-          </h3>
-          <p class="text-slate-400 text-[11px]">Add ToolBridge to claude_desktop_config.json:</p>
-          <pre class="bg-slate-950 p-2.5 rounded text-[11px] font-mono text-indigo-300 overflow-x-auto select-all">{
-  "mcpServers": {
-    "toolbridge": {
-      "command": "python",
-      "args": ["-m", "toolbridge.server.gateway"]
-    }
-  }
-}</pre>
-        </div>
-      </div>
-    </section>
-
-    <!-- Execution Audit Trail & Telemetry -->
-    <section role="region" aria-label="Real-time Execution Audit Trail" class="space-y-4">
+    <!-- Execution Audit Trail -->
+    <section role="region" aria-label="Real-time Execution Audit Trail" class="space-y-3">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 class="text-lg font-bold text-white flex items-center">
-            <i class="fa-solid fa-list-check text-sky-400 mr-2"></i> Real-time Execution Audit Trail
+          <h2 class="text-base font-bold text-white flex items-center">
+            <i class="fa-solid fa-list-check text-sky-400 mr-2"></i> Execution Audit Trail
           </h2>
-          <p class="text-xs text-slate-400">All gateway requests are scrubbed of secrets and persisted to SQLite.</p>
+          <p class="text-xs text-slate-400">Sanitized execution records persisted to SQLite.</p>
         </div>
         <div class="flex items-center space-x-2">
-          <input type="text" id="auditFilterInput" oninput="filterAuditLogs()" placeholder="Filter by tool or status..." class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 placeholder-slate-500 font-mono focus:outline-none focus:border-sky-500">
+          <input type="text" id="auditFilterInput" oninput="filterAuditLogs()" placeholder="Filter by tool or status..." class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 font-mono focus:outline-none focus:border-sky-500">
           <button onclick="loadAuditLogs()" aria-label="Refresh Audit Logs" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition flex items-center space-x-1">
             <i class="fa-solid fa-arrows-rotate mr-1" aria-hidden="true"></i> Refresh
           </button>
@@ -408,19 +229,19 @@ http://127.0.0.1:8765</pre>
         <div class="overflow-x-auto custom-scrollbar">
           <table class="w-full text-left text-xs border-collapse">
             <thead>
-              <tr class="border-b border-slate-800 bg-slate-900/80 text-slate-400 uppercase tracking-wider font-semibold">
-                <th class="py-3 px-4">ID</th>
-                <th class="py-3 px-4">Timestamp (UTC)</th>
-                <th class="py-3 px-4">Status</th>
-                <th class="py-3 px-4">Tool Name</th>
-                <th class="py-3 px-4">Caller (Role)</th>
-                <th class="py-3 px-4">Latency</th>
-                <th class="py-3 px-4">Sanitized Arguments</th>
+              <tr class="border-b border-slate-800 bg-slate-900/80 text-slate-400 uppercase tracking-wider font-semibold text-[11px]">
+                <th class="py-2.5 px-4">ID</th>
+                <th class="py-2.5 px-4">Timestamp</th>
+                <th class="py-2.5 px-4">Status</th>
+                <th class="py-2.5 px-4">Tool Name</th>
+                <th class="py-2.5 px-4">Caller (Role)</th>
+                <th class="py-2.5 px-4">Latency</th>
+                <th class="py-2.5 px-4">Arguments</th>
               </tr>
             </thead>
             <tbody id="auditTableBody" class="divide-y divide-slate-800/60 font-mono text-[11px] text-slate-300">
               <tr>
-                <td colspan="7" class="py-6 text-center text-slate-500">Loading audit records from SQLite...</td>
+                <td colspan="7" class="py-6 text-center text-slate-500">Enter an Admin API key to view live audit records.</td>
               </tr>
             </tbody>
           </table>
@@ -429,11 +250,6 @@ http://127.0.0.1:8765</pre>
     </section>
 
   </main>
-
-  <!-- Footer -->
-  <footer role="contentinfo" class="border-t border-slate-900 bg-slate-950 py-4 text-center text-xs text-slate-500">
-    ToolBridge Enterprise MCP Gateway • Built on official MCP Python SDK v2 • FastAPI & SQLite
-  </footer>
 
   <!-- Key Management Modal -->
   <div id="keyModal" role="dialog" aria-modal="true" aria-labelledby="keyModalTitle" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -446,46 +262,33 @@ http://127.0.0.1:8765</pre>
         <button onclick="toggleKeyModal()" aria-label="Close API Key Management Modal" class="text-slate-400 hover:text-white text-sm">✕</button>
       </div>
       <p class="text-xs text-slate-400">
-        Enter your ToolBridge API keys to authenticate requests against RBAC policies.
+        Enter your ToolBridge API keys from <code class="text-sky-300">.env</code> to authenticate requests. Stored strictly in ephemeral <code class="text-sky-300">sessionStorage</code> for this tab only.
       </p>
-      <div class="p-2.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-400 space-y-1">
-        <p class="font-medium text-amber-400 flex items-center space-x-1">
-          <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
-          <span>Security Notice</span>
-        </p>
-        <p>
-          Keys entered here are stored strictly in this browser tab's ephemeral <code class="text-sky-300">sessionStorage</code> and cleared when the tab closes.
-          They are <strong>never</strong> saved to permanent <code class="text-rose-400">localStorage</code> or exposed in server HTML.
-        </p>
-        <p class="text-[10px] text-slate-500">
-          <em>Note:</em> sessionStorage is accessible to JavaScript within this origin and is not an encrypted hardware vault. Never enter production secrets on shared or untrusted machines.
-        </p>
-      </div>
       <div class="space-y-3">
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Admin Key (Full Access):</label>
           <div class="flex space-x-2">
-            <input type="password" id="modalAdminKey" placeholder="Paste 32+ character admin key..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 font-mono">
-            <button onclick="togglePasswordVisibility('modalAdminKey')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Show/Hide</button>
+            <input type="password" id="modalAdminKey" placeholder="Paste TOOLBRIDGE_ADMIN_KEY..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-200 font-mono">
+            <button onclick="togglePasswordVisibility('modalAdminKey')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Show</button>
           </div>
         </div>
         <div>
-          <label class="block text-xs font-medium text-slate-300 mb-1">Operator Key (Safe Tools + Writes):</label>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Operator Key (Safe + Writes):</label>
           <div class="flex space-x-2">
-            <input type="password" id="modalOperatorKey" placeholder="Paste 32+ character operator key..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 font-mono">
-            <button onclick="togglePasswordVisibility('modalOperatorKey')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Show/Hide</button>
+            <input type="password" id="modalOperatorKey" placeholder="Paste TOOLBRIDGE_OPERATOR_KEY..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-200 font-mono">
+            <button onclick="togglePasswordVisibility('modalOperatorKey')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Show</button>
           </div>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-300 mb-1">Read-Only Key (Safe Tools Only):</label>
           <div class="flex space-x-2">
-            <input type="password" id="modalReadonlyKey" placeholder="Paste 32+ character readonly key..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1 text-xs text-slate-200 font-mono">
-            <button onclick="togglePasswordVisibility('modalReadonlyKey')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Show/Hide</button>
+            <input type="password" id="modalReadonlyKey" placeholder="Paste TOOLBRIDGE_READONLY_KEY..." class="flex-1 bg-slate-950 border border-slate-700 rounded px-2.5 py-1.5 text-xs text-slate-200 font-mono">
+            <button onclick="togglePasswordVisibility('modalReadonlyKey')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-xs rounded border border-slate-700 text-slate-300">Show</button>
           </div>
         </div>
       </div>
       <div class="flex justify-between items-center pt-2 border-t border-slate-800">
-        <button onclick="clearKeysFromModal()" class="px-2.5 py-1 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded text-xs transition-colors">Clear Saved Keys</button>
+        <button onclick="clearKeysFromModal()" class="px-2.5 py-1 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded text-xs transition-colors">Clear Keys</button>
         <div class="flex space-x-2">
           <button onclick="toggleKeyModal()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs">Cancel</button>
           <button onclick="saveKeysFromModal()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded text-xs font-medium">Save to Session</button>
@@ -496,27 +299,42 @@ http://127.0.0.1:8765</pre>
 
   <!-- Application Logic -->
   <script>
-    // Security Control: Phase 2 Credential Hardening & Secret Protection
-    // 1. Server-side API key injection is permanently removed.
-    // 2. No active secrets are ever injected into HTML, scripts, or client bundles.
-    // 3. Keys entered by the user are saved ONLY in ephemeral sessionStorage (destroyed when tab closes).
-    // 4. API keys are NEVER persisted to localStorage. Stale localStorage keys are aggressively purged.
-    // 5. NOTE: sessionStorage is accessible to client JavaScript and is not an encrypted hardware vault.
-
-    // Aggressively purge any stale keys from localStorage
+    // Ephemeral sessionStorage only; purge any stale localStorage values
     try {
       localStorage.removeItem("TOOLBRIDGE_ADMIN_KEY");
       localStorage.removeItem("TOOLBRIDGE_OPERATOR_KEY");
       localStorage.removeItem("TOOLBRIDGE_READONLY_KEY");
-    } catch (e) {
-      // Storage access blocked or restricted
-    }
+    } catch (e) {}
 
     const API_KEYS = {
       admin: sessionStorage.getItem("TOOLBRIDGE_ADMIN_KEY") || "",
       operator: sessionStorage.getItem("TOOLBRIDGE_OPERATOR_KEY") || "",
       readonly: sessionStorage.getItem("TOOLBRIDGE_READONLY_KEY") || ""
     };
+
+    let currentRole = "admin";
+    let discoveredTools = [];
+    let cachedAuditLogs = [];
+
+    const DEFAULT_TEMPLATES = {
+      "filesystem__list_directory": JSON.stringify({ path: "" }, null, 2),
+      "filesystem__read_file": JSON.stringify({ path: "sample.txt" }, null, 2),
+      "filesystem__write_file": JSON.stringify({ path: "notes.txt", content: "Hello from ToolBridge!", overwrite: true }, null, 2),
+      "filesystem__search_files": JSON.stringify({ query: "*.py" }, null, 2),
+      "filesystem__get_file_info": JSON.stringify({ path: "sample.txt" }, null, 2),
+      "postgres__list_tables": JSON.stringify({ schema: "public" }, null, 2),
+      "postgres__describe_table": JSON.stringify({ table_name: "customers" }, null, 2),
+      "postgres__execute_query": JSON.stringify({ query: "SELECT * FROM customers LIMIT 5;", parameters: [] }, null, 2),
+      "github__get_repository": JSON.stringify({ owner: "modelcontextprotocol", repo: "python-sdk" }, null, 2),
+      "github__list_issues": JSON.stringify({ owner: "modelcontextprotocol", repo: "python-sdk", state: "open" }, null, 2),
+      "github__search_repositories": JSON.stringify({ query: "modelcontextprotocol" }, null, 2)
+    };
+
+    function updateKeyBanner() {
+      const hasAny = Boolean(API_KEYS.admin || API_KEYS.operator || API_KEYS.readonly);
+      document.getElementById("authNoticeBanner").classList.toggle("hidden", hasAny);
+      document.getElementById("navKeyLabel").textContent = hasAny ? "Keys Set" : "API Keys";
+    }
 
     function toggleKeyModal() {
       const modal = document.getElementById("keyModal");
@@ -541,6 +359,8 @@ http://127.0.0.1:8765</pre>
       sessionStorage.setItem("TOOLBRIDGE_OPERATOR_KEY", API_KEYS.operator);
       sessionStorage.setItem("TOOLBRIDGE_READONLY_KEY", API_KEYS.readonly);
       toggleKeyModal();
+      updateKeyBanner();
+      loadTools();
       loadAuditLogs();
     }
 
@@ -555,55 +375,113 @@ http://127.0.0.1:8765</pre>
       document.getElementById("modalOperatorKey").value = "";
       document.getElementById("modalReadonlyKey").value = "";
       toggleKeyModal();
+      updateKeyBanner();
       loadAuditLogs();
     }
 
-    let currentRole = "admin";
-
     function updateSelectedRole() {
       currentRole = document.getElementById("roleSelector").value;
-      console.log("Active role changed to:", currentRole);
     }
 
-    const TEMPLATES = {
-      "filesystem__list_directory": JSON.stringify({ path: "" }, null, 2),
-      "filesystem__read_file": JSON.stringify({ path: "sample.txt" }, null, 2),
-      "filesystem__write_file": JSON.stringify({ path: "notes.txt", content: "Hello from ToolBridge!", overwrite: true }, null, 2),
-      "filesystem__search_files": JSON.stringify({ query: "*.py" }, null, 2),
-      "filesystem__get_file_info": JSON.stringify({ path: "sample.txt" }, null, 2),
-      "postgres__list_tables": JSON.stringify({ schema: "public" }, null, 2),
-      "postgres__describe_table": JSON.stringify({ table_name: "customers" }, null, 2),
-      "postgres__execute_query": JSON.stringify({ query: "SELECT * FROM customers LIMIT 5;", parameters: [] }, null, 2),
-      "github__get_repository": JSON.stringify({ owner: "modelcontextprotocol", repo: "python-sdk" }, null, 2),
-      "github__list_issues": JSON.stringify({ owner: "modelcontextprotocol", repo: "python-sdk", state: "open" }, null, 2),
-      "github__search_repositories": JSON.stringify({ query: "modelcontextprotocol" }, null, 2),
-    };
+    function getActiveKey(roleOverride = null) {
+      const r = roleOverride || currentRole;
+      return API_KEYS[r] || API_KEYS.admin || API_KEYS.operator || API_KEYS.readonly || "";
+    }
 
-    const SENSITIVE_TOOLS = ["filesystem__write_file"];
+    async function checkHealth() {
+      try {
+        const res = await fetch("/health/ready");
+        const data = await res.json();
+        const badge = document.getElementById("healthBadge");
+        const dot = document.getElementById("healthDot");
+        const txt = document.getElementById("healthText");
+        const up = data.checks?.upstreams || {};
+        const conn = up.connected ?? 0;
+        const tot = up.total_configured ?? 0;
+
+        document.getElementById("statServers").textContent = `${conn} / ${tot} Active`;
+        document.getElementById("statServersSub").textContent = up.healthy ? "All configured upstreams connected" : "Waiting on upstream connections";
+        document.getElementById("statUptime").textContent = `${Number(data.uptime_seconds || 0).toFixed(0)}s`;
+
+        if (res.ok && data.ready) {
+          badge.className = "flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium";
+          dot.className = "w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
+          txt.textContent = `Gateway Ready (v${data.version || "1.0.0"})`;
+        } else {
+          badge.className = "flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-medium";
+          dot.className = "w-2 h-2 rounded-full bg-amber-400";
+          txt.textContent = "Gateway Degraded";
+        }
+      } catch (err) {
+        document.getElementById("healthText").textContent = "Gateway Offline";
+        document.getElementById("healthBadge").className = "flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-medium";
+        document.getElementById("healthDot").className = "w-2 h-2 rounded-full bg-rose-400";
+      }
+    }
+
+    async function loadTools() {
+      const apiKey = getActiveKey();
+      if (!apiKey) {
+        document.getElementById("statTools").textContent = "Auth Needed";
+        return;
+      }
+      try {
+        const res = await fetch("/api/v1/tools", { headers: { "X-API-Key": apiKey } });
+        if (!res.ok) return;
+        const data = await res.json();
+        discoveredTools = data.tools || [];
+        document.getElementById("statTools").textContent = `${discoveredTools.length} Tools`;
+
+        const select = document.getElementById("toolSelect");
+        const prev = select.value;
+        const grouped = {};
+        for (const t of discoveredTools) {
+          const srv = t.server_id || "default";
+          if (!grouped[srv]) grouped[srv] = [];
+          grouped[srv].push(t);
+        }
+
+        select.innerHTML = Object.keys(grouped).sort().map(srv => {
+          const opts = grouped[srv].map(t =>
+            `<option value="${t.namespaced_name}">${t.namespaced_name}</option>`
+          ).join("");
+          return `<optgroup label="${srv}">${opts}</optgroup>`;
+        }).join("");
+
+        if (discoveredTools.some(t => t.namespaced_name === prev)) {
+          select.value = prev;
+        }
+        onToolSelectChange();
+      } catch (e) {}
+    }
 
     function onToolSelectChange() {
-      const tool = document.getElementById("toolSelect").value;
-      document.getElementById("toolArgs").value = TEMPLATES[tool] || "{}";
+      const toolName = document.getElementById("toolSelect").value;
+      const toolSpec = discoveredTools.find(t => t.namespaced_name === toolName);
       const badge = document.getElementById("toolTierBadge");
-      if (SENSITIVE_TOOLS.includes(tool)) {
+      const descEl = document.getElementById("toolDescText");
+
+      const tier = (toolSpec?.sensitivity_tier || (toolName.includes("write") ? "sensitive" : "safe")).toLowerCase();
+      if (tier === "sensitive") {
         badge.className = "text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20";
         badge.textContent = "SENSITIVE";
       } else {
         badge.className = "text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
         badge.textContent = "SAFE";
       }
-    }
 
-    async function checkHealth() {
-      try {
-        const res = await fetch("/health");
-        if (res.ok) {
-          const data = await res.json();
-          document.getElementById("healthText").textContent = "Gateway Online (v" + data.version + ")";
+      if (descEl) {
+        descEl.textContent = toolSpec?.description || "";
+      }
+
+      if (DEFAULT_TEMPLATES[toolName]) {
+        document.getElementById("toolArgs").value = DEFAULT_TEMPLATES[toolName];
+      } else if (toolSpec?.input_schema?.properties) {
+        const sample = {};
+        for (const [k, prop] of Object.entries(toolSpec.input_schema.properties)) {
+          sample[k] = prop.default !== undefined ? prop.default : (prop.type === "integer" ? 1 : "");
         }
-      } catch (err) {
-        document.getElementById("healthText").textContent = "Offline (Local SQLite)";
-        document.getElementById("healthBadge").className = "flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs font-medium";
+        document.getElementById("toolArgs").value = JSON.stringify(sample, null, 2);
       }
     }
 
@@ -624,13 +502,12 @@ http://127.0.0.1:8765</pre>
       const statusBadge = document.getElementById("responseStatusBadge");
       const latencyBadge = document.getElementById("responseLatencyBadge");
       const outputPre = document.getElementById("responseOutput");
-      const btn = document.getElementById("btnExecute");
 
       statusBadge.textContent = "Executing...";
       statusBadge.className = "text-xs px-2.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300 font-mono animate-pulse";
-      outputPre.textContent = "Routing request through ToolBridge security engine and dispatching to upstream...";
+      outputPre.textContent = "Routing through ToolBridge gateway...";
 
-      const apiKey = API_KEYS[role] || API_KEYS.admin;
+      const apiKey = getActiveKey(role);
       const t0 = performance.now();
 
       try {
@@ -640,39 +517,32 @@ http://127.0.0.1:8765</pre>
             "Content-Type": "application/json",
             "X-API-Key": apiKey
           },
-          body: JSON.stringify({
-            tool_name: toolName,
-            arguments: args
-          })
+          body: JSON.stringify({ tool_name: toolName, arguments: args })
         });
 
         const dur = (performance.now() - t0).toFixed(1);
         latencyBadge.textContent = dur + " ms";
 
-        let data;
         const text = await resp.text();
-        try {
-          data = JSON.parse(text);
-        } catch {
-          data = text;
-        }
+        let data;
+        try { data = JSON.parse(text); } catch { data = text; }
 
         if (resp.ok) {
           statusBadge.textContent = "200 OK";
           statusBadge.className = "text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-mono";
           outputPre.textContent = typeof data.result === "string" ? data.result : JSON.stringify(data, null, 2);
         } else if (resp.status === 401) {
-          statusBadge.textContent = "401 Unauthorized (Auth Required)";
+          statusBadge.textContent = "401 Unauthorized";
           statusBadge.className = "text-xs px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-mono";
-          outputPre.textContent = "🔒 Authentication Required:\n" + (data.detail || "Please configure your Operator or Admin API Key via the 'Keys' button in the navbar to execute this action.");
+          outputPre.textContent = "🔒 Authentication Required:\n" + (data.detail || "Click 'API Keys' in the top bar to configure your credentials.");
         } else if (resp.status === 403) {
-          statusBadge.textContent = "403 Forbidden (RBAC Denied)";
+          statusBadge.textContent = "403 Forbidden (RBAC)";
           statusBadge.className = "text-xs px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono";
           outputPre.textContent = "🛑 Access Denied by PolicyEngine:\n" + (data.detail || JSON.stringify(data, null, 2));
         } else if (resp.status === 400) {
-          statusBadge.textContent = "400 Bad Request (Guard Blocked)";
+          statusBadge.textContent = "400 Blocked";
           statusBadge.className = "text-xs px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-300 font-mono";
-          outputPre.textContent = "🛡️ Security Violation Intercepted:\n" + (data.detail || JSON.stringify(data, null, 2));
+          outputPre.textContent = "🛡️ Security Guard Intercepted:\n" + (data.detail || JSON.stringify(data, null, 2));
         } else {
           statusBadge.textContent = resp.status + " Error";
           statusBadge.className = "text-xs px-2.5 py-0.5 rounded-full bg-red-500/20 text-red-300 font-mono";
@@ -688,81 +558,52 @@ http://127.0.0.1:8765</pre>
     }
 
     async function runScenario(type) {
-      if (type === "db") {
-        document.getElementById("toolSelect").value = "postgres__execute_query";
-        document.getElementById("toolArgs").value = JSON.stringify({ query: "SELECT * FROM customers LIMIT 5;", parameters: [] }, null, 2);
-        onToolSelectChange();
-        await runTool("postgres__execute_query", { query: "SELECT * FROM customers LIMIT 5;", parameters: [] }, currentRole);
-      } else if (type === "fs") {
-        document.getElementById("toolSelect").value = "filesystem__list_directory";
-        document.getElementById("toolArgs").value = JSON.stringify({ path: "" }, null, 2);
-        onToolSelectChange();
-        await runTool("filesystem__list_directory", { path: "" }, currentRole);
-      } else if (type === "gh") {
-        document.getElementById("toolSelect").value = "github__search_repositories";
-        document.getElementById("toolArgs").value = JSON.stringify({ query: "modelcontextprotocol" }, null, 2);
-        onToolSelectChange();
-        await runTool("github__search_repositories", { query: "modelcontextprotocol" }, currentRole);
-      } else if (type === "sqli") {
-        document.getElementById("toolSelect").value = "postgres__execute_query";
-        document.getElementById("toolArgs").value = JSON.stringify({ query: "SELECT * FROM customers; DROP TABLE orders;" }, null, 2);
-        onToolSelectChange();
-        await runTool("postgres__execute_query", { query: "SELECT * FROM customers; DROP TABLE orders;" }, currentRole);
-      } else if (type === "traversal") {
-        document.getElementById("toolSelect").value = "filesystem__read_file";
-        document.getElementById("toolArgs").value = JSON.stringify({ path: "../../windows/system32/cmd.exe" }, null, 2);
-        onToolSelectChange();
-        await runTool("filesystem__read_file", { path: "../../windows/system32/cmd.exe" }, currentRole);
-      } else if (type === "rbac") {
-        document.getElementById("toolSelect").value = "filesystem__write_file";
-        document.getElementById("toolArgs").value = JSON.stringify({ path: "exploit.txt", content: "data" }, null, 2);
-        onToolSelectChange();
-        // Force readonly role to demonstrate RBAC 403 Forbidden!
-        await runTool("filesystem__write_file", { path: "exploit.txt", content: "data" }, "readonly");
-      }
+      const map = {
+        db: ["postgres__execute_query", { query: "SELECT * FROM customers LIMIT 5;", parameters: [] }, currentRole],
+        fs: ["filesystem__list_directory", { path: "" }, currentRole],
+        sqli: ["postgres__execute_query", { query: "SELECT * FROM customers; DROP TABLE orders;" }, currentRole],
+        traversal: ["filesystem__read_file", { path: "../../windows/system32/cmd.exe" }, currentRole],
+        rbac: ["filesystem__write_file", { path: "exploit.txt", content: "data" }, "readonly"]
+      };
+      const [tool, args, role] = map[type];
+      document.getElementById("toolSelect").value = tool;
+      document.getElementById("toolArgs").value = JSON.stringify(args, null, 2);
+      await runTool(tool, args, role);
     }
 
-    let cachedAuditLogs = [];
-
     async function loadAuditLogs() {
-      const apiKey = API_KEYS.admin || API_KEYS.operator || API_KEYS.readonly;
+      const apiKey = API_KEYS.admin;
+      if (!apiKey) {
+        document.getElementById("statAudits").textContent = "Admin Key";
+        return;
+      }
       try {
-        const headers = {};
-        if (apiKey) {
-          headers["X-API-Key"] = apiKey;
-        }
-        const res = await fetch("/api/v1/audit?limit=25", { headers });
+        const res = await fetch("/api/v1/audit?limit=25", { headers: { "X-API-Key": apiKey } });
         if (res.ok) {
           const data = await res.json();
           cachedAuditLogs = data.logs || [];
+          document.getElementById("statAudits").textContent = `${cachedAuditLogs.length} Recent`;
           filterAuditLogs();
-        } else if (res.status === 401) {
-          const tbody = document.getElementById("auditTableBody");
-          tbody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-slate-500">Audit logs are restricted to authenticated roles. Enter an Admin/Operator key in "Keys" or view sample traces above.</td></tr>';
+        } else if (res.status === 401 || res.status === 403) {
+          document.getElementById("auditTableBody").innerHTML = '<tr><td colspan="7" class="py-4 text-center text-slate-500">Enter an Admin API key in "API Keys" to inspect audit logs.</td></tr>';
         }
-      } catch (e) {
-        console.warn("Could not load audit logs via API:", e);
-      }
+      } catch (e) {}
     }
 
     function filterAuditLogs() {
       const query = (document.getElementById("auditFilterInput")?.value || "").toLowerCase().trim();
-      if (!query) {
-        renderAuditTable(cachedAuditLogs);
-        return;
-      }
-      const filtered = cachedAuditLogs.filter(l => 
+      const filtered = query ? cachedAuditLogs.filter(l =>
         (l.tool_name && l.tool_name.toLowerCase().includes(query)) ||
         (l.status && l.status.toLowerCase().includes(query)) ||
         (l.caller_role && l.caller_role.toLowerCase().includes(query))
-      );
+      ) : cachedAuditLogs;
       renderAuditTable(filtered);
     }
 
     function renderAuditTable(logs) {
       const tbody = document.getElementById("auditTableBody");
       if (!logs || logs.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-500">No matching audit records found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-500">No audit records found.</td></tr>';
         return;
       }
 
@@ -771,63 +612,29 @@ http://127.0.0.1:8765</pre>
         if (l.status === "ERROR" || l.status === "BLOCKED") badgeColor = "bg-red-500/10 text-red-400 border-red-500/20";
         if (l.status === "UNAUTHORIZED") badgeColor = "bg-amber-500/10 text-amber-400 border-amber-500/20";
         if (l.status === "RATE_LIMITED") badgeColor = "bg-orange-500/10 text-orange-400 border-orange-500/20";
-
         const timeStr = l.timestamp ? new Date(l.timestamp).toLocaleTimeString() : "-";
 
         return `
           <tr class="hover:bg-slate-900/50 transition">
-            <td class="py-2.5 px-4 text-slate-500">#${l.id}</td>
-            <td class="py-2.5 px-4 text-slate-400">${timeStr}</td>
-            <td class="py-2.5 px-4">
-              <span class="px-2 py-0.5 rounded border ${badgeColor} font-semibold">${l.status}</span>
-            </td>
-            <td class="py-2.5 px-4 text-sky-300 font-medium">${l.tool_name}</td>
-            <td class="py-2.5 px-4 text-slate-300">${l.caller_id} <span class="text-slate-500">(${l.caller_role})</span></td>
-            <td class="py-2.5 px-4 text-slate-400">${l.duration_ms} ms</td>
-            <td class="py-2.5 px-4 text-slate-400 max-w-xs truncate" title="${l.arguments_json || ''}">${l.arguments_json || '{}'}</td>
+            <td class="py-2 px-4 text-slate-500">#${l.id}</td>
+            <td class="py-2 px-4 text-slate-400">${timeStr}</td>
+            <td class="py-2 px-4"><span class="px-2 py-0.5 rounded border ${badgeColor} font-semibold">${l.status}</span></td>
+            <td class="py-2 px-4 text-sky-300 font-medium">${l.tool_name}</td>
+            <td class="py-2 px-4 text-slate-300">${l.caller_id} <span class="text-slate-500">(${l.caller_role})</span></td>
+            <td class="py-2 px-4 text-slate-400">${l.duration_ms} ms</td>
+            <td class="py-2 px-4 text-slate-400 max-w-xs truncate" title="${l.arguments_json || ''}">${l.arguments_json || '{}'}</td>
           </tr>
         `;
       }).join("");
     }
 
-    async function checkCompanionHealth() {
-      const inputEl = document.getElementById("companionUrlInput");
-      const url = (inputEl?.value || "http://127.0.0.1:8765").trim().replace(/\/$/, "");
-      const statusEl = document.getElementById("companionStatusText");
-      if (!statusEl) return;
-      statusEl.textContent = "Pinging local TermiCode companion...";
-      statusEl.className = "text-[10px] text-sky-400";
-      try {
-        const res = await fetch(url + "/health", { method: "GET" });
-        if (res.ok) {
-          const data = await res.json();
-          statusEl.textContent = "Companion connected! Workspace: " + (data.workspace_root || "local");
-          statusEl.className = "text-[10px] text-emerald-400 font-medium";
-        } else {
-          statusEl.textContent = "Companion reachable, status: " + res.status;
-          statusEl.className = "text-[10px] text-amber-400";
-        }
-      } catch (err) {
-        statusEl.textContent = "Cannot connect to " + url + " (" + err.message + "). Run `termicode companion` locally.";
-        statusEl.className = "text-[10px] text-rose-400";
-      }
-    }
-
-    async function seedDemoLogs() {
-      try {
-        const resp = await fetch("/api/v1/audit/seed", { method: "POST" });
-        if (resp.ok) {
-          await loadAuditLogs();
-        }
-      } catch (e) {
-        alert("Failed to seed: " + e.message);
-      }
-    }
-
     // Init
+    updateKeyBanner();
     checkHealth();
+    loadTools();
     loadAuditLogs();
     onToolSelectChange();
+    setInterval(checkHealth, 8000);
     setInterval(loadAuditLogs, 8000);
   </script>
 </body>

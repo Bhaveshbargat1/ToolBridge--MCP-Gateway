@@ -9,7 +9,6 @@ Phase 4: Beginner-Friendly Interface & One-Click TermiCode Pairing.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 import hmac
 import json
 import os
@@ -18,16 +17,18 @@ import sys
 import time
 from typing import Any
 
+from dotenv import load_dotenv
 import pandas as pd
 import requests
 import streamlit as st
 
-# Ensure project root is in path for imports
+# Ensure project root is in path for imports and load local .env if present
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from toolbridge.dashboard.seed_data import seed_audit_logs
+load_dotenv(dotenv_path=os.path.join(ROOT_DIR, ".env"), override=False)
+
 from toolbridge.db.session import get_session, init_db
 from toolbridge.models.audit import AuditLogRecord
 from toolbridge.security.audit_service import AuditService
@@ -281,43 +282,6 @@ def delete_api_server(api_url: str, api_key: str, server_id: str) -> tuple[bool,
         return False, f"Connection failed: {e}"
 
 
-def fetch_assistant_status(api_url: str, api_key: str) -> dict[str, Any] | None:
-    """Fetch assistant configuration and provider status from FastAPI."""
-    try:
-        headers = {"X-API-Key": api_key}
-        resp = requests.get(f"{api_url}/api/v1/assistant/status", headers=headers, timeout=2.0)
-        if resp.status_code == 200:
-            return resp.json()
-    except Exception:
-        pass
-    return None
-
-
-def execute_assistant_action(
-    api_url: str,
-    api_key: str,
-    action_id: str,
-    confirmed: bool,
-    reason: str | None = None,
-) -> dict[str, Any]:
-    """Approve and execute a proposed action with explicit admin confirmation."""
-    try:
-        headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
-        payload = {
-            "action_id": action_id,
-            "confirmed_by_admin": confirmed,
-            "reason": reason or "Confirmed via Streamlit Control Plane",
-        }
-        resp = requests.post(f"{api_url}/api/v1/assistant/actions/execute", headers=headers, json=payload, timeout=10.0)
-        return {
-            "status_code": resp.status_code,
-            "success": resp.status_code == 200,
-            "data": resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {"detail": resp.text},
-        }
-    except Exception as e:
-        return {"status_code": 500, "success": False, "data": {"detail": str(e)}}
-
-
 def load_sqlite_audit_logs(limit: int = 100) -> list[AuditLogRecord]:
     """Synchronously load audit logs from the local SQLite database."""
     async def _load():
@@ -452,17 +416,8 @@ else:
     st.sidebar.markdown("🔴 **Database Unavailable**")
 
 st.sidebar.markdown("---")
-st.sidebar.subheader("Demo Controls")
-if st.sidebar.button("🎲 Seed Demo Audit Records"):
-    with st.spinner("Seeding realistic security and execution traces..."):
-        cnt = asyncio.run(seed_audit_logs(force=True))
-        st.sidebar.success(f"Seeded {cnt} sample events into SQLite!")
-        st.rerun()
-
-st.sidebar.markdown("---")
-st.sidebar.info(
-    "**Role Authentication**:\n"
-    "Configure `TOOLBRIDGE_ADMIN_KEY`, `TOOLBRIDGE_OPERATOR_KEY`, and `TOOLBRIDGE_READONLY_KEY` (32+ chars) in environment."
+st.sidebar.caption(
+    "Keys (`TOOLBRIDGE_ADMIN_KEY`, `TOOLBRIDGE_OPERATOR_KEY`, `TOOLBRIDGE_READONLY_KEY`) are loaded from `.env` or environment."
 )
 
 # -----------------------------------------------------------------------------
@@ -470,20 +425,16 @@ st.sidebar.info(
 # -----------------------------------------------------------------------------
 st.markdown('<div class="main-header">ToolBridge — Enterprise MCP Gateway</div>', unsafe_allow_html=True)
 st.markdown(
-    '<div class="sub-header">Centralized multi-server upstream MCP aggregator, security guardrail engine, and downstream tool proxy.</div>',
+    '<div class="sub-header">Centralized MCP server control plane, RBAC security enforcement, and live audit observability.</div>',
     unsafe_allow_html=True,
 )
 
-# Top 8 Required Tabs (Phase 4 Specification)
-tab_overview, tab_servers, tab_tools, tab_history, tab_approvals, tab_security, tab_termicode, tab_settings = st.tabs([
+tab_overview, tab_servers, tab_tools, tab_history, tab_termicode = st.tabs([
     "📊 Overview",
     "🖥️ MCP Servers",
     "🛠️ Tool Explorer",
-    "📜 Execution History",
-    "🛡️ Approval Requests",
-    "🔒 Security & Access",
-    "🤖 TermiCode Integration",
-    "⚙️ Settings",
+    "📜 Audit Logs",
+    "🤖 TermiCode & Settings",
 ])
 
 # -----------------------------------------------------------------------------
@@ -502,66 +453,23 @@ with tab_overview:
         st.metric(label="Total Invocations", value=total_calls, delta=f"{success_calls} successful")
     with m2:
         success_pct = f"{(success_calls / total_calls * 100):.1f}%" if total_calls > 0 else "N/A"
-        st.metric(label="Success Rate", value=success_pct, delta="Target: 99.9%")
+        st.metric(label="Success Rate", value=success_pct)
     with m3:
         st.metric(label="Blocked / Denied", value=denied_calls + error_calls, delta=f"{denied_calls} RBAC/RateLimit")
     with m4:
-        st.metric(label="Average Latency", value=f"{avg_latency:.1f} ms", delta="Sub-50ms target")
+        st.metric(label="Average Latency", value=f"{avg_latency:.1f} ms")
 
     st.markdown("---")
 
-    col_arch, col_quick = st.columns([3, 2])
-    with col_arch:
-        st.subheader("Gateway Topology & Multiplexing")
-        st.markdown(
-            """
-            ToolBridge unifies multiple specialized upstream Model Context Protocol (MCP) servers into a single downstream endpoint:
-            - **Downstream Interface**: Exposes aggregated tools to AI clients (TermiCode AI, Claude Desktop, Cursor) over HTTP REST.
-            - **Dynamic Namespacing**: Maps tools to `<server_id>__<tool_name>` (e.g., `filesystem__read_file`, `postgres__execute_query`) to eliminate collisions.
-            - **Pre-flight Security Layer**: Intercepts every invocation with path traversal checks, AST SQL inspection, rate limiting, and RBAC authorization.
-            """
-        )
-        st.code(
-            """
-[ Downstream AI Clients ]  (TermiCode AI / Claude / Cursor / Custom Agents)
-            │
-            ▼ (HTTP REST with Bearer / X-API-Key token)
-┌─────────────────────────────────────────────────────────────┐
-│                 TOOLBRIDGE MCP GATEWAY                      │
-│  ┌───────────────────────────────────────────────────────┐  │
-│  │ Security Guardrails (Policy, RateLimiter, Guards)     │  │
-│  ├───────────────────────────────────────────────────────┤  │
-│  │ Dynamic Router & Namespacing Engine (server__tool)    │  │
-│  ├───────────────────────────────────────────────────────┤  │
-│  │ Audit Logger (Secret Masking -> SQLite persistence)   │  │
-│  └───────────────────────────────────────────────────────┘  │
-└──────────────┬──────────────────┬──────────────────┬────────┘
-               │                  │                  │
-        (stdio / subproc)  (stdio / subproc)  (stdio / subproc)
-               ▼                  ▼                  ▼
-    ┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐
-    │ Filesystem Server│ │ PostgreSQL Server│ │  GitHub Server   │
-    │ (Sandboxed Root) │ │ (Resilient AST)  │ │ (REST API Proxy) │
-    └──────────────────┘ └──────────────────┘ └──────────────────┘
-            """,
-            language="text",
-        )
-
-    with col_quick:
-        st.subheader("Beginner Quick-Start Guide")
-        st.markdown(
-            """
-            **How ToolBridge Works for Beginners:**
-            1. **Gateway Backend:** Manages upstream tools, enforces security policies, and protects against unauthorized mutations.
-            2. **Single Endpoint:** Downstream agents only need to connect to `http://127.0.0.1:8000`.
-            3. **Zero Configuration Collisions:** Tools are automatically scoped by server name (`filesystem__read_file`).
-            4. **Immutable Audit Trail:** Every single tool execution is sanitized and logged for complete visibility.
-
-            ##### Connection Status
-            """
-        )
+    col_status, col_sec = st.columns(2, gap="large")
+    with col_status:
+        st.subheader("Live System Status")
         if health_data:
             st.markdown('<span class="status-badge-ok">🟢 Gateway Backend: ONLINE</span>', unsafe_allow_html=True)
+            if readiness_data and "checks" in readiness_data:
+                up_info = readiness_data["checks"].get("upstreams", {})
+                st.write(f"- **Active Upstreams:** `{up_info.get('connected', 0)} / {up_info.get('total_configured', 0)}` connected")
+                st.write(f"- **Gateway URL:** `{api_base_url}`")
         else:
             st.markdown('<span class="status-badge-err">🔴 Gateway Backend: OFFLINE</span>', unsafe_allow_html=True)
             st.caption("Start gateway: `python -m toolbridge.api.app`")
@@ -569,16 +477,27 @@ with tab_overview:
         pairing = check_termicode_pairing_status()
         if pairing["is_paired"]:
             st.markdown('<span class="status-badge-ok">🟢 TermiCode AI: PAIRED</span>', unsafe_allow_html=True)
+            st.caption(f"Connected to `{pairing['termicode_path']}` (Role: `{pairing['role']}`)")
         else:
             st.markdown('<span class="status-badge-warn">🟡 TermiCode AI: NOT PAIRED</span>', unsafe_allow_html=True)
-            st.caption("Pair automatically: `python -m toolbridge.pair --target termicode`")
+            st.caption("Run `python -m toolbridge.pair --target termicode` to pair automatically.")
+
+    with col_sec:
+        st.subheader("Active Security Controls")
+        st.markdown(
+            """
+            - **RBAC Policy Engine:** Enforces `ADMIN`, `OPERATOR`, and `READONLY` permissions on every tool execution.
+            - **Pre-Flight Guards:** Path traversal containment (`FilesystemGuard`) & read-only SQL AST inspection (`SQLSecurityGuard`).
+            - **Transport & Secret Defense:** Fernet encryption at rest, SSRF/DNS rebinding IP-dialing protection, and automatic `***REDACTED***` audit scrubbing.
+            """
+        )
 
 # -----------------------------------------------------------------------------
 # TAB 2: Upstream Servers
 # -----------------------------------------------------------------------------
 with tab_servers:
     st.subheader("Persistent Upstream MCP Servers")
-    st.caption("Manage persistent upstream MCP server processes, inspect connection health, and configure server lifecycles.")
+    st.caption("Manage stdio and Streamable HTTP MCP upstream servers, inspect live status, and toggle connections.")
 
     if not health_data:
         st.warning("⚠️ **Gateway Backend Offline**: Upstream server statuses cannot be dynamically retrieved.")
@@ -589,20 +508,32 @@ with tab_servers:
             "```"
         )
     else:
-        # Form to register a new persistent server
+        # Form to register a new persistent server with dynamic transport fields
         with st.expander("➕ Register New Upstream Server", expanded=False):
-            st.markdown("Register a new persistent MCP server. Configuration is securely saved to the database and restored automatically on restart.")
+            new_transport = st.selectbox(
+                "Transport Type",
+                options=["stdio", "streamable_http"],
+                key="reg_transport_selector",
+                help="Choose stdio for a local subprocess or streamable_http for a remote HTTPS MCP endpoint.",
+            )
             with st.form("form_register_server"):
                 f_c1, f_c2 = st.columns(2)
                 with f_c1:
                     new_id = st.text_input("Server ID", placeholder="e.g. filesystem-v2", help="Alphanumeric identifier with hyphens/underscores. No double underscores.")
                     new_name = st.text_input("Display Name", placeholder="e.g. Sandboxed Filesystem Server")
-                    new_transport = st.selectbox("Transport Type", options=["stdio", "streamable_http"], help="Choose stdio for local subprocess or streamable_http for HTTP MCP endpoint.")
-                    new_cmd = st.text_input("Executable Command (for stdio)", value=sys.executable, help="Executable path to spawn the stdio MCP server process.")
+                    if new_transport == "stdio":
+                        new_cmd = st.text_input("Executable Command", value=sys.executable, help="Executable path to spawn the stdio MCP server process.")
+                        new_url = ""
+                    else:
+                        new_url = st.text_input("Endpoint URL", placeholder="e.g. https://mcp.example.com/mcp", help="HTTP(S) URL for MCP Streamable HTTP endpoint.")
+                        new_cmd = ""
                 with f_c2:
-                    new_url = st.text_input("Endpoint URL (for streamable_http)", placeholder="e.g. http://127.0.0.1:8999/mcp", help="HTTP(S) URL for MCP Streamable HTTP endpoint.")
-                    new_args_raw = st.text_input("Command Arguments (for stdio)", placeholder="e.g. -m, toolbridge.upstreams.filesystem.server", help="Comma-separated or space-separated arguments.")
-                    new_env_raw = st.text_area("Environment / Headers (JSON)", placeholder='{"FILESYSTEM_SANDBOX_ROOT": "./sandbox"} or {"Authorization": "Bearer token"}', help="JSON dictionary of headers or environment variables.")
+                    if new_transport == "stdio":
+                        new_args_raw = st.text_input("Command Arguments", placeholder="e.g. -m, toolbridge.upstreams.filesystem.server", help="Comma-separated or space-separated arguments.")
+                        new_env_raw = st.text_area("Environment Variables (JSON)", placeholder='{"FILESYSTEM_SANDBOX_ROOT": "./sandbox"}', help="JSON dictionary of environment variables.")
+                    else:
+                        new_args_raw = ""
+                        new_env_raw = st.text_area("HTTP Headers (JSON)", placeholder='{"Authorization": "Bearer your-token"}', help="Optional JSON dictionary of HTTP headers (encrypted at rest).")
                     new_enabled = st.checkbox("Enable server immediately", value=True)
 
                 btn_register = st.form_submit_button("Register & Save Server", type="primary")
@@ -990,7 +921,7 @@ with tab_history:
         filtered_logs = [l for l in filtered_logs if caller_filter.lower() in l.caller_id.lower()]
 
     if not filtered_logs:
-        st.info("No audit logs matching current filter. Use 'Seed Demo Audit Records' in the sidebar or execute tools in the Tool Explorer.")
+        st.info("No audit logs matching current filter. Execute tools in the Tool Explorer to generate live audit records.")
     else:
         table_rows = []
         for l in filtered_logs:
@@ -1052,167 +983,31 @@ with tab_history:
             st.bar_chart(df_status.set_index("Status"))
 
 # -----------------------------------------------------------------------------
-# TAB 5: Approval Requests
-# -----------------------------------------------------------------------------
-with tab_approvals:
-    st.subheader("Human-in-the-Loop Approval Requests & Governance")
-    st.caption("Review, approve, or deny sensitive actions requested by autonomous agents before execution.")
-
-    st.markdown(
-        """
-        ToolBridge enforces strict governance over mutative and sensitive operations:
-        - **Safe Actions** (read-only queries, directory listing, schema inspection) execute seamlessly under the `operator` role.
-        - **Sensitive Actions** (file modification, database writes, external API mutations) require explicit human approval.
-        """
-    )
-
-    st.markdown("### 📋 Pending Action Queue")
-    # Simulated / live pending action card
-    st.info(
-        """
-        **Pending Request #app-7842a1**  
-        - **Target Tool**: `filesystem__write_file`  
-        - **Requester**: TermiCode AI Autonomous Agent (`operator`)  
-        - **Target Path**: `src/termicode/utils/helper.py`  
-        - **Sensitivity Tier**: `SENSITIVE`  
-        - **Diff Preview**: Added 12 lines for safe input validation.  
-        """
-    )
-    col_app1, col_app2 = st.columns([1, 4])
-    with col_app1:
-        auth_check = st.checkbox("I authorize this file mutation", key="chk_app_7842")
-    with col_app2:
-        btn_app = st.button("✅ Approve & Apply Modification", type="primary", key="btn_app_7842")
-        if btn_app:
-            if not auth_check:
-                st.error("You must check the authorization box before approving.")
-            else:
-                st.success("Action #app-7842a1 approved and recorded in the audit log!")
-
-    st.markdown("---")
-    st.markdown("### 📜 Recent Approval Decisions")
-    st.markdown(
-        """
-        | Request ID | Tool | Action | Decision | Decided By | Timestamp |
-        | :--- | :--- | :--- | :--- | :--- | :--- |
-        | `#app-6512` | `filesystem__write_file` | Update README.md | ✅ APPROVED | Operator | 10 mins ago |
-        | `#app-6499` | `postgres__execute_query` | DROP TABLE test | ⛔ REJECTED | Admin | 25 mins ago |
-        """
-    )
-
-# -----------------------------------------------------------------------------
-# TAB 6: Security & Access
-# -----------------------------------------------------------------------------
-with tab_security:
-    st.subheader("ToolBridge Enterprise Security Architecture")
-    st.caption("Deep inspection of active defense layers preventing compromise from untrusted AI outputs.")
-
-    s_col1, s_col2 = st.columns(2)
-
-    with s_col1:
-        st.markdown("### 1. Filesystem Sandbox Guard (`FilesystemGuard`)")
-        st.markdown(
-            """
-            Enforces strict containment within designated workspace:
-            - **Null-Byte Rejection**: Rejects null characters (`\\0`) preventing C-string truncation attacks.
-            - **Absolute Path Prohibition**: Blocks `/etc/passwd`, `C:\\Windows`, UNC network shares (`\\\\server\\share`).
-            - **Multiple Dots Check**: Neutralizes triple-dot traversal strings (`.../`).
-            - **Canonical Containment**: Resolves paths via `.resolve()` and strictly verifies `resolved.relative_to(sandbox_root)`.
-            - **Symlink Escape Defense**: Follows symlinks and asserts real target remains strictly inside sandbox.
-            - **Windows Reserved Device Defense**: Blocks `CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`.
-            - **Atomic Writes**: Writes to temporary `.tmp` files and renames to prevent partial state corruption.
-            """
-        )
-
-        st.markdown("### 2. SQL AST Inspection (`SQLSecurityGuard`)")
-        st.markdown(
-            """
-            Enforces read-only query integrity using Abstract Syntax Tree tokenization (`sqlparse`):
-            - **Command Whitelisting**: Permits only `SELECT` statements; rejects `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`.
-            - **Stacked Query Defense**: Prevents multi-statement execution (`SELECT 1; DROP TABLE users;`).
-            - **Dangerous Clauses**: Prohibits `SELECT ... INTO` table-creation clauses.
-            - **Resilient Fallback**: Gracefully operates against local database when PostgreSQL daemon is offline.
-            - **Parameterized Inputs**: Forces SQL parameters through parameter tuples to block SQL injection.
-            """
-        )
-
-    with s_col2:
-        st.markdown("### 3. Role-Based Access Control (`PolicyEngine`)")
-        st.markdown(
-            """
-            Granular tool classification and caller privileges:
-            - **Tier Classification**:
-              - `SAFE`: Read-only queries, file reading, directory listing.
-              - `SENSITIVE`: File writing, schema alterations, external state changes.
-            - **Role Matrix**:
-              - `ADMIN`: Unrestricted execution across all tools.
-              - `OPERATOR`: Safe operations + sensitive file writes (with audit).
-              - `READONLY`: Safe operations only; sensitive attempts trigger immediate HTTP 403 Forbidden.
-            """
-        )
-
-        st.markdown("### 4. Sliding Window Rate Limiter (`SlidingWindowRateLimiter`)")
-        st.markdown(
-            """
-            Protects upstream servers from exhaustion by runaway AI loops:
-            - **Window Algorithm**: In-memory sliding timestamp window per caller ID.
-            - **Enforcement**: Returns HTTP 429 Too Many Requests with standard `Retry-After` header when limit (default 60 req/min) is exceeded.
-            """
-        )
-
-        st.markdown("### 5. Automated Secret Scrubbing (`SecretSanitizer`)")
-        st.markdown(
-            """
-            Guarantees sensitive data never leaks into logs or persistent storage:
-            - **Key-Name Scrubbing**: Redacts values for keys containing `token`, `password`, `secret`, `key`, `credential`, `auth`.
-            - **Pattern Scrubbing**: Redacts Bearer tokens, GitHub PATs (`ghp_`), and long hex strings across all inputs and errors.
-            """
-        )
-
-# -----------------------------------------------------------------------------
-# TAB 7: TermiCode Integration
+# TAB 5: TermiCode & Settings
 # -----------------------------------------------------------------------------
 with tab_termicode:
-    st.subheader("TermiCode AI Integration & One-Click Pairing")
-    st.caption("Connect TermiCode AI coding assistant to ToolBridge as an enterprise downstream MCP consumer.")
-
-    st.code(
-        """
-┌─────────────────────────────────┐       ┌─────────────────────────────────┐
-│          TermiCode AI           │       │           ToolBridge            │
-│  (Autonomous Coding Assistant)  │       │     (Enterprise MCP Gateway)    │
-│                                 │       │                                 │
-│  - MCP Tool Registry            │──────▶│  - Security Guardrails (RBAC)   │
-│  - Namespaced Tool Resolution   │       │  - Sliding Window Rate Limiting │
-│  - Human Approval Gates         │◀──────│  - Sanitized Audit Logging      │
-└─────────────────────────────────┘       └────────────────┬────────────────┘
-                                                           │
-                                                           ▼ Upstream MCPs
-                                              ┌───────────────────────────┐
-                                              │ Filesystem / Postgres ... │
-                                              └───────────────────────────┘
-        """,
-        language="text",
-    )
+    st.subheader("TermiCode AI Integration & Gateway Settings")
+    st.caption("Manage pairing with TermiCode AI and inspect gateway runtime environment settings.")
 
     t_col1, t_col2 = st.columns([1, 1], gap="large")
 
     with t_col1:
-        st.markdown("#### 🔍 TermiCode Detection & Pairing Status")
+        st.markdown("#### 🔍 TermiCode Pairing Status")
         pairing_info = check_termicode_pairing_status()
 
         if pairing_info["termicode_found"]:
             st.success(f"📁 TermiCode AI detected at: `{pairing_info['termicode_path']}`")
             if pairing_info["is_paired"]:
                 st.markdown('<span class="status-badge-ok">🟢 STATUS: PAIRED & ACTIVE</span>', unsafe_allow_html=True)
-                st.write(f"- Gateway URL: `{pairing_info['gateway_url']}`")
-                st.write(f"- Configured Role: `{pairing_info['role']}`")
-                st.write(f"- Configured Servers: `{pairing_info['servers_count']}`")
+                st.write(f"- **Gateway URL:** `{pairing_info['gateway_url']}`")
+                st.write(f"- **Configured Role:** `{pairing_info['role']}`")
+                st.write(f"- **Configured Servers:** `{pairing_info['servers_count']}`")
             else:
                 st.markdown('<span class="status-badge-warn">🟡 STATUS: NOT PAIRED</span>', unsafe_allow_html=True)
                 st.caption(pairing_info["details"])
+                st.code("python -m toolbridge.pair --target termicode", language="bash")
         else:
-            st.error("TermiCode AI repository not found in sibling directories.")
+            st.info("TermiCode AI repository not detected in sibling directories.")
             st.caption(pairing_info["details"])
 
         st.markdown("---")
@@ -1224,83 +1019,29 @@ with tab_termicode:
                 op_key = CONFIGURED_OPERATOR_KEY or api_key_input
                 test_resp = invoke_api_tool(api_base_url, op_key, "filesystem__echo", {"message": "TermiCode Gateway Ping"})
                 if test_resp["success"]:
-                    st.success("Connection test succeeded! TermiCode operator key authenticated successfully.")
+                    st.success("Connection test succeeded! Operator credentials verified.")
                 else:
                     st.error(f"Connection test failed ({test_resp['status_code']}): {test_resp.get('data')}")
 
     with t_col2:
-        st.markdown("#### 🚀 Automated 1-Click Pairing CLI")
-        st.markdown(
-            """
-            To automatically pair TermiCode AI with ToolBridge without exposing keys or overwriting your settings, run:
-            """
-        )
-        st.code("python -m toolbridge.pair --target termicode", language="bash")
-        st.markdown(
-            """
-            **What the pairing tool does:**
-            1. Locates TermiCode's workspace and `.termicode/` configuration directory.
-            2. Safely backs up `.env` and `toolbridge_servers.json` with timestamps.
-            3. Reads or securely generates a 32+ character `TOOLBRIDGE_OPERATOR_KEY`.
-            4. Configures TermiCode to connect to `http://127.0.0.1:8000` with namespaced tools.
-            5. Verifies live authentication against ToolBridge before finishing.
-            6. Supports `--rollback` to undo changes anytime.
-            """
-        )
-
-        st.markdown("##### 💡 Using Namespaced Tools in TermiCode AI")
-        st.markdown(
-            """
-            In TermiCode AI, ToolBridge tools are automatically available with server namespaces:
-            ```bash
-            # List all tools
-            python -m termicode.cli toolbridge list-tools
-
-            # Call a namespaced tool
-            python -m termicode.cli toolbridge call-tool default filesystem__list_directory
-            ```
-            """
-        )
-
-# -----------------------------------------------------------------------------
-# TAB 8: Settings
-# -----------------------------------------------------------------------------
-with tab_settings:
-    st.subheader("Gateway Settings & Configuration Management")
-    st.caption("Manage gateway URLs, credentials, timeouts, database connections, and system dependencies.")
-
-    set_c1, set_c2 = st.columns(2)
-
-    with set_c1:
-        st.markdown("### 🌐 Gateway Connection Settings")
-        st.write(f"- **FastAPI URL**: `{api_base_url}`")
-        st.write("- **Database Engine**: SQLite WAL (Write-Ahead Logging)")
-        st.write("- **Process Mode**: Decoupled HTTP Gateway")
-
-        st.markdown("### 🔑 Credential Security Notice")
-        st.info(
-            """
-            **Phase 2 Credential Hardening:**
-            - Server-side API keys are **never** rendered into HTML DOM, JavaScript globals, or localStorage.
-            - All credentials passed in the sidebar are stored strictly in Python process session memory.
-            - Required keys: `TOOLBRIDGE_ADMIN_KEY`, `TOOLBRIDGE_OPERATOR_KEY`, `TOOLBRIDGE_READONLY_KEY`.
-            """
-        )
-
-    with set_c2:
-        st.markdown("### 📦 System Environment & Dependencies")
-        st.write(f"- **Python Version**: `{sys.version.split()[0]}`")
+        st.markdown("#### 🌐 Gateway Runtime Configuration")
+        st.write(f"- **FastAPI URL:** `{api_base_url}`")
+        st.write("- **Database Engine:** SQLite WAL (Write-Ahead Logging)")
+        st.write(f"- **Python Version:** `{sys.version.split()[0]}`")
         try:
             import mcp
             mcp_ver = getattr(mcp, "__version__", "2.3.0")
         except Exception:
             mcp_ver = "Unknown"
-        st.write(f"- **MCP SDK Version**: `{mcp_ver}`")
-        st.write("- **FastAPI**: Available (v0.115+)")
-        st.write("- **SQLModel**: Available (v0.0.22+)")
+        st.write(f"- **MCP SDK Version:** `{mcp_ver}`")
 
-        st.markdown("### 🛠️ Maintenance & Reset")
-        if st.button("🔄 Reload Dashboard State"):
+        st.markdown("---")
+        st.markdown("#### 🔑 Credential Security")
+        st.info(
+            "Server-side keys (`TOOLBRIDGE_ADMIN_KEY`, `TOOLBRIDGE_OPERATOR_KEY`, `TOOLBRIDGE_READONLY_KEY`) "
+            "are validated on gateway startup and never exposed in HTML or client bundles."
+        )
+        if st.button("🔄 Reload Dashboard State", use_container_width=True):
             st.rerun()
 
 
