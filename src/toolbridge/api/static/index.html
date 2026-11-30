@@ -162,11 +162,25 @@
         <div>
           <label for="toolSelect" class="block text-xs font-medium text-slate-300 mb-1">Target MCP Tool:</label>
           <select id="toolSelect" onchange="onToolSelectChange()" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500 font-mono">
-            <option value="filesystem__list_directory">filesystem__list_directory</option>
-            <option value="filesystem__read_file">filesystem__read_file</option>
-            <option value="filesystem__write_file">filesystem__write_file</option>
-            <option value="postgres__list_tables">postgres__list_tables</option>
-            <option value="postgres__execute_query" selected>postgres__execute_query</option>
+            <optgroup label="filesystem">
+              <option value="filesystem__list_directory">filesystem__list_directory</option>
+              <option value="filesystem__read_file">filesystem__read_file</option>
+              <option value="filesystem__write_file">filesystem__write_file</option>
+              <option value="filesystem__search_files">filesystem__search_files</option>
+              <option value="filesystem__get_file_info">filesystem__get_file_info</option>
+              <option value="filesystem__echo">filesystem__echo</option>
+              <option value="filesystem__ping">filesystem__ping</option>
+            </optgroup>
+            <optgroup label="github">
+              <option value="github__get_repository">github__get_repository</option>
+              <option value="github__list_issues">github__list_issues</option>
+              <option value="github__search_repositories">github__search_repositories</option>
+            </optgroup>
+            <optgroup label="postgres">
+              <option value="postgres__list_tables">postgres__list_tables</option>
+              <option value="postgres__describe_table">postgres__describe_table</option>
+              <option value="postgres__execute_query" selected>postgres__execute_query</option>
+            </optgroup>
           </select>
           <p id="toolDescText" class="text-[11px] text-slate-400 mt-1.5"></p>
         </div>
@@ -446,7 +460,7 @@
             `<option value="${t.namespaced_name}">${t.namespaced_name}</option>`
           ).join("");
           return `<optgroup label="${srv}">${opts}</optgroup>`;
-        }).join("");
+        }).join("") || select.innerHTML;
 
         if (discoveredTools.some(t => t.namespaced_name === prev)) {
           select.value = prev;

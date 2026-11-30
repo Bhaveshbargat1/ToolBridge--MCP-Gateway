@@ -102,7 +102,12 @@ class MCPClientManager:
             )
 
         # Await readiness outside self._lock so multiple servers connect in parallel
-        timeout = config.timeout_seconds + 5.0
+        init_timeout = (
+            60.0
+            if config.transport == TransportType.STDIO and config.timeout_seconds == 30.0
+            else config.timeout_seconds
+        )
+        timeout = init_timeout + 5.0
         try:
             await asyncio.wait_for(ready_event.wait(), timeout=timeout)
             worker = self._workers.get(server_id)
@@ -206,8 +211,13 @@ class MCPClientManager:
                         logger.warning(f"Failed to refresh tools for '{server_id}': {exc}")
 
         async def _run_session(read_stream: Any, write_stream: Any) -> None:
+            init_timeout = (
+                60.0
+                if config.transport == TransportType.STDIO and config.timeout_seconds == 30.0
+                else config.timeout_seconds
+            )
             async with ClientSession(read_stream, write_stream, message_handler=_notification_handler) as session:
-                await asyncio.wait_for(session.initialize(), timeout=config.timeout_seconds)
+                await asyncio.wait_for(session.initialize(), timeout=init_timeout)
 
                 tools = await ToolDiscoveryEngine.discover_tools(session, server_id)
 
@@ -248,20 +258,39 @@ class MCPClientManager:
             logger.info(f"Cleaned up upstream worker for server '{server_id}'.")
 
     async def connect_all(self) -> dict[str, bool]:
-        """Attempt to connect to all enabled upstream servers in parallel."""
+        """Attempt to connect to all enabled upstream servers.
+
+        STDIO subprocesses are started sequentially to avoid CPU starvation on
+        resource-constrained containers (e.g. 0.1 vCPU), while HTTP upstreams
+        connect concurrently.
+        """
         servers = await self.registry.get_all_servers()
         enabled_servers = [s for s in servers if s.config.enabled]
         if not enabled_servers:
             return {}
-        tasks = [self.connect_server(s.config.id) for s in enabled_servers]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+
+        stdio_servers = [s for s in enabled_servers if s.config.transport == TransportType.STDIO]
+        other_servers = [s for s in enabled_servers if s.config.transport != TransportType.STDIO]
+
         outcome: dict[str, bool] = {}
-        for s, res in zip(enabled_servers, results):
-            if isinstance(res, Exception):
+
+        for s in stdio_servers:
+            try:
+                outcome[s.config.id] = bool(await self.connect_server(s.config.id))
+            except Exception as res:
                 logger.error(f"Error connecting to server '{s.config.id}': {res}")
                 outcome[s.config.id] = False
-            else:
-                outcome[s.config.id] = bool(res)
+
+        if other_servers:
+            tasks = [self.connect_server(s.config.id) for s in other_servers]
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            for s, res in zip(other_servers, results):
+                if isinstance(res, Exception):
+                    logger.error(f"Error connecting to server '{s.config.id}': {res}")
+                    outcome[s.config.id] = False
+                else:
+                    outcome[s.config.id] = bool(res)
+
         return outcome
 
     async def disconnect_server(self, server_id: str) -> None:
